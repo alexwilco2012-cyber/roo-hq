@@ -70,7 +70,7 @@ window.RooHQ = window.RooHQ || {};
      "householdCode", "connectBtn", "disconnectBtn", "randomCodeBtn", "syncStatus", "firebaseHint",
      "exportBtn", "importBtn", "importFile", "resetBtn", "rulesList", "gymMe", "gymAnna", "toast",
      "addChoreBtn", "choreSheet", "choreSheetTitle", "choreTitle", "choreCategory", "choreSchedule",
-     "choreDay", "choreDayRow", "choreDaysRow", "choreDays", "choreClock", "choreMinutes", "chorePtsHint",
+     "choreDay", "choreDayRow", "choreDaysRow", "choreDays", "choreClock", "choreClockHint", "choreMinutes", "chorePtsHint",
      "choreCore", "choreTime", "choreWho", "choreNotes", "saveChoreBtn", "deleteChoreBtn",
      "rewardsSheet", "rewardsBody", "whoSheet"
     ].forEach(function (id) { els[id] = $(id); });
@@ -898,6 +898,8 @@ window.RooHQ = window.RooHQ || {};
     els.deleteChoreBtn.addEventListener("click", deleteChore);
     els.choreSchedule.addEventListener("change", updateDayRowVisibility);
     els.choreMinutes.addEventListener("input", updatePtsHint);
+    // The fixed-time hint follows the days chosen in the form.
+    [els.choreSchedule, els.choreDay, els.choreDays].forEach(function (el) { el.addEventListener("change", updateClockHint); });
   }
 
   function updateDayRowVisibility() {
@@ -913,6 +915,30 @@ window.RooHQ = window.RooHQ || {};
 
   function updatePtsHint() {
     els.chorePtsHint.textContent = "Worth " + plural(Game.points(formMinutes()), "point") + ".";
+  }
+
+  // The weekdays the chore in the form would run on, as the form stands now.
+  function formDays() {
+    if (els.choreSchedule.value === "daily") return selectedDays();
+    return [parseInt(els.choreDay.value, 10) || 0];
+  }
+
+  // A built-in chore can have a fixed time on a weekday (seed `byDay`, applied in logic.js).
+  // That time always wins on its day, so the form says which of the chosen days are fixed.
+  function updateClockHint() {
+    var el = els.choreClockHint;
+    if (!el) return;   // an older cached index.html has no hint line
+    var tpl = editingKey ? Store.getEffectiveTemplate(editingKey) : null;
+    var days = formDays(), fixed = [];
+    days.forEach(function (di) {
+      var o = tpl && tpl.byDay && tpl.byDay[di];
+      var t = o ? Logic.validTime(o.time) : null;
+      if (t) fixed.push("On " + Seed.DAY_FULL[di] + " this chore is always at " + t + ".");
+    });
+    el.textContent = fixed.length
+      ? fixed.join(" ") + (fixed.length < days.length ? " The time here is for the other days." : " The time here is not used.")
+      : "";
+    el.hidden = !fixed.length;
   }
 
   function fillSelect(sel, options, selected) {
@@ -957,6 +983,7 @@ window.RooHQ = window.RooHQ || {};
     updatePtsHint();
     els.deleteChoreBtn.hidden = !editingKey;
     updateDayRowVisibility();
+    updateClockHint();
 
     els.choreSheet.hidden = false;
     setTimeout(function () { els.choreTitle.focus(); }, 50);

@@ -92,6 +92,13 @@ window.RooHQ = window.RooHQ || {};
     return out.length ? out : null;
   }
 
+  // What differs on one weekday: a seed template's optional `byDay` map,
+  // day index (0=Mon…6=Sun) -> { time, timeOfDay }. Null when that day has nothing of its own.
+  function dayOverride(tpl, dayIndex) {
+    var o = tpl && tpl.byDay && tpl.byDay[dayIndex];
+    return (o && typeof o === "object") ? o : null;
+  }
+
   // Order within a week: by day, then timed chores first (by time), then time of day, then title.
   function ordering(a, b) {
     if (a.dayIndex !== b.dayIndex) return a.dayIndex - b.dayIndex;
@@ -178,12 +185,16 @@ window.RooHQ = window.RooHQ || {};
         var date = dateForDayIndex(monday, di);
         // `startsOn` (yyyymmdd) holds a chore back until that date.
         if (tpl.startsOn && stamp(date) < String(tpl.startsOn)) return;
+        // `byDay` gives one weekday its own time (Alex's gym is at 12:30 on Fridays). It is still the
+        // same chore with the same instance ids, so ticks and swaps saved for that day keep applying.
+        // Editing the chore's time in the app changes the general time; the per-day time stays.
+        var own = dayOverride(tpl, di);
         out.push({
           templateKey: tpl.key,
           title: tpl.binColour ? binTitle(date) : tpl.title,
           category: tpl.category,
-          timeOfDay: tpl.timeOfDay || "anytime",
-          time: validTime(tpl.time),
+          timeOfDay: (own && own.timeOfDay) || tpl.timeOfDay || "anytime",
+          time: (own && validTime(own.time)) || validTime(tpl.time),
           minutes: minutesOf(tpl),
           core: !!tpl.core,
           dayIndex: di,
