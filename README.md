@@ -60,12 +60,17 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
 - **Has Roo been fed?** A line at the top shows today's breakfast and dinner: who ticked it and when, or that it
   isn't ticked yet. It is the same on both phones.
 
+- **Shopping list** (🛒): one list for the house. Type an item and press return, and the box is ready for the next.
+  Tick what has been bought, tap an item to change it, or press × to remove it. Adding something bought before puts
+  it back on the list. It is the same on both phones. Ticks are kept apart from the words, so one person can tick
+  an item while the other is changing it. If both change the words, the newest wins.
+
 ## The routine
 
-- **Roo**: a morning walk and two meals a day. Monday to Thursday Alex walks her at 05:45 for 30 minutes and gives
-  breakfast. Alex gives dinner at 18:15, after the gym, on Monday and Wednesday; Anna gives it at 17:30 on Tuesday
-  and Thursday. Friday: Alex walks her at 06:45 and gives breakfast and dinner (17:30). Weekends: a morning out
-  together at 08:30 (an hour or more), Anna does breakfast at 08:00 and Alex dinner at 17:00. Her big walk is in
+- **Roo**: a morning walk and two meals a day. Monday to Friday Alex walks her for 30 minutes and gives
+  breakfast, with no set time. Alex gives dinner at 18:15, after the gym, on Monday and Wednesday; Anna gives it at 17:30 on Tuesday
+  and Thursday. Friday: Alex gives dinner (17:30). Weekends: a morning out
+  together (an hour or more), Anna does breakfast and Alex dinner at 17:00. Her big walk is in
   the day and has no card. There is no regular evening walk: each dinner card says to take her out if she missed
   the big one.
 - **Kitchen reset** (Alex, daily) and **laundry** (one card a day: Monday to Thursday alternates, Alex
@@ -173,7 +178,8 @@ clean merges, no accounts needed. Older copies of the app simply ignore the game
 
 ## Tests
 
-Open **`tests.html`** in any browser. It runs the logic tests (week generation, owners, the locked
+Open **`tests.html`** in any browser. The Edit chore form tests also need the local server (`serve.ps1`), because
+browsers don't let a page opened from a file read the app's other files. The page says so if they did not run. It runs the logic tests (week generation, owners, the locked
 mow, "alternate", seasonal hide, days and times, bin colours, points, credit, streaks, team target,
 rewards and balances) **and a two-device sync simulation** — two phones plus a shared
 "cloud" exchanging diffs — covering propagation, concurrent edits, same-field conflicts, offline

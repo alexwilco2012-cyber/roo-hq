@@ -60,8 +60,9 @@ button, input { font-family: inherit; }
   padding: max(8px, env(safe-area-inset-top)) 16px 10px;
   border-bottom: 1px solid var(--faint);
 }
-.topbar-row { display: flex; align-items: center; justify-content: space-between; }
-.brand { font-size: 1.3rem; font-weight: 800; margin: 4px 0 8px; letter-spacing: -0.02em; }
+.topbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+@media (max-width: 350px) { .brand span { display: none; } }
+.brand { white-space: nowrap; font-size: 1.3rem; font-weight: 800; margin: 4px 0 8px; letter-spacing: -0.02em; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 
 .icon-btn {
@@ -330,6 +331,32 @@ button, input { font-family: inherit; }
 .form-row .hint { margin: 2px 0 0; }
 .form-toggle { padding: 10px 0 4px; }
 .form-toggle .hint { display: block; margin: 0; }
+
+/* ---------- Shopping list ---------- */
+.shop-btn { position: relative; }
+.shop-btn b { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--me); color: var(--bg); font-size: 0.68rem; line-height: 18px; font-variant-numeric: tabular-nums; }
+.shop-btn b[hidden] { display: none; }
+.shop-panel { min-height: 70vh; }
+.shop-add { display: flex; gap: 8px; margin-bottom: 12px; }
+.shop-add input { flex: 1; min-width: 0; border: 1px solid var(--faint); border-radius: 12px; background: var(--card); color: var(--text); font-size: 1rem; padding: 11px 14px; }
+.shop-add input:focus { outline: none; border-color: var(--me); }
+.shop-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--faint); }
+.shop-tick { flex: none; width: 44px; height: 48px; border: none; background: none; padding: 0; cursor: pointer; display: grid; place-items: center; color: var(--bg); }
+.shop-tick span { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; font-size: 0.8rem; font-weight: 800; transition: transform 0.14s ease-out; }
+.shop-tick:active span { transform: scale(0.9); }
+.shop-tick[aria-checked="true"] span { background: var(--both); border-color: var(--both); }
+/* A hidden copy of the words sits behind the box and gives it its height. */
+.shop-text { flex: 1; min-width: 0; display: grid; }
+.shop-text::after { content: attr(data-text) " "; visibility: hidden; }
+.shop-text::after, .shop-text textarea { grid-area: 1 / 1; min-width: 0; box-sizing: border-box; width: 100%; margin: 0; padding: 13px 0; border: none; font: inherit; font-size: 1rem; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.shop-text textarea { background: none; color: var(--text); border-radius: 6px; resize: none; overflow: hidden; }
+.shop-text textarea:focus { outline: none; box-shadow: 0 2px 0 var(--me); }
+.shop-row.bought textarea { color: var(--muted); text-decoration: line-through; }
+.shop-row small { flex: none; color: var(--muted); font-size: 0.75rem; }
+.shop-x { flex: none; width: 44px; height: 48px; border: none; background: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; }
+.shop-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; color: var(--muted); font-size: 0.85rem; font-weight: 650; }
+.shop-head button { min-height: 40px; font-size: 0.85rem; }
+.shop-empty { color: var(--muted); text-align: center; padding: 28px 0 10px; }
 
 /* ---------- Rewards sheet ---------- */
 .card-group h4 { margin: 12px 0 6px; font-size: 0.82rem; color: var(--muted); }

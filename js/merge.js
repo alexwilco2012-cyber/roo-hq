@@ -107,11 +107,32 @@ window.RooHQ = window.RooHQ || {};
         }
       });
     }
+    if (remote.shopping) {
+      var lsh = local.shopping || (local.shopping = {});
+      Object.keys(remote.shopping).forEach(function (id) {
+        var was = lsh[id] && lsh[id].v, had = local.bought && local.bought[id] && local.bought[id].v;
+        if (mergeField(lsh, id, remote.shopping[id])) {
+          var is = lsh[id].v;
+          // Tidying away something already bought is not news.
+          changes.push({ kind: is ? (was ? "shopEdit" : "shopAdd") : (had || !was ? "shopClear" : "shopRemove"),
+                         id: id, title: (is || was || {}).text, by: is && is.by });
+        }
+      });
+    }
+    if (remote.bought) {
+      var lbo = local.bought || (local.bought = {});
+      Object.keys(remote.bought).forEach(function (id) {
+        if (mergeField(lbo, id, remote.bought[id])) {
+          var it = local.shopping && local.shopping[id] && local.shopping[id].v, b = lbo[id].v;
+          changes.push({ kind: it && b ? "shopBought" : "shopClear", id: id, title: (it || {}).text, by: b && b.by });
+        }
+      });
+    }
     return changes;
   }
 
   // Map-of-fields sections pushed with the same newest-wins rule.
-  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions"];
+  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought"];
 
   // Fields where `local` is strictly newer than `remote` — i.e. what we should push up.
   // Returns an RTDB update map { "path/to/field": fieldObject }.

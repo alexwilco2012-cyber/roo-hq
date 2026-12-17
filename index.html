@@ -28,6 +28,7 @@
           <button id="syncChip" class="sync-chip" type="button" aria-label="Sync status">
             <span class="dot" id="syncDot"></span><span id="syncLabel">Local</span>
           </button>
+          <button id="shoppingBtn" class="icon-btn shop-btn" type="button" aria-label="Shopping list"><span aria-hidden="true">🛒</span><b id="shoppingCount" hidden></b></button>
           <button id="addChoreBtn" class="icon-btn" type="button" aria-label="Add a chore">＋</button>
           <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
         </div>
@@ -203,6 +204,24 @@
           <button id="deleteChoreBtn" class="btn ghost danger" type="button" hidden>Delete chore</button>
         </div>
         <p class="hint">Changes show on both phones. You can edit or remove any chore.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shopping list sheet -->
+  <div id="shoppingSheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close="shopping"></div>
+    <div class="sheet-panel shop-panel" role="dialog" aria-modal="true" aria-label="Shopping list">
+      <div class="sheet-head">
+        <h2>Shopping</h2>
+        <button class="text-btn" type="button" data-close="shopping">Done</button>
+      </div>
+      <div class="sheet-body">
+        <form id="shoppingForm" class="shop-add">
+          <input id="shoppingNew" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" maxlength="120" placeholder="Add an item" aria-label="Add an item" />
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        <div id="shoppingList"></div>
       </div>
     </div>
   </div>

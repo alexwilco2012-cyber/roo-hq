@@ -106,8 +106,8 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // Whether Roo has been fed, from one day's chores: [{ meal, done, by, at, due, late }], in meal order.
-  //  The meal is the last 5 minutes of its card, so a 35-minute "walk, then breakfast" card from 05:45 is
-  //  due at 06:15. It counts as late half an hour after that.
+  //  The meal is the last 5 minutes of its card, so a 35-minute "walk, then breakfast" card at 07:00 is
+  //  due at 07:30. It counts as late half an hour after that. Breakfast with no set time is late from midday.
   //  doneInfo(instanceID) -> { done, by, at }; nowHHMM is the time now, e.g. "18:05".
   //  Always one entry per meal: fed if any of its cards is ticked, `missing` if it has no card that day
   //  (someone moved or removed it in the app), so a meal never drops out of sight.
@@ -122,15 +122,20 @@ window.RooHQ = window.RooHQ || {};
         var due = t ? addMinutes(t, Math.max(0, minutesOf(c) - 5)) : null;
         if (due && (!out.due || due < out.due)) out.due = due;
       });
-      out.late = !out.done && !!out.due && nowHHMM >= addMinutes(out.due, 30);
+      var lateFrom = out.due ? addMinutes(out.due, 30) : (meal === "breakfast" && !out.missing ? "12:00" : null);
+      out.late = !out.done && !!lateFrom && nowHHMM >= lateFrom;
       return out;
     });
   }
 
   // Order within a week: by day, then timed chores first (by time), then time of day, then title.
+  // Roo's morning has no set time, so it goes ahead of the timed chores: breakfast, then any other walk.
+  function orderTime(c) {
+    return validTime(c.time) || (c.category === "dog" && c.timeOfDay === "morning" ? (c.meal ? "00:00" : "00:01") : null);
+  }
   function ordering(a, b) {
     if (a.dayIndex !== b.dayIndex) return a.dayIndex - b.dayIndex;
-    var ca = validTime(a.time), cb = validTime(b.time);
+    var ca = orderTime(a), cb = orderTime(b);
     if (!!ca !== !!cb) return ca ? -1 : 1;
     if (ca && ca !== cb) return ca < cb ? -1 : 1;
     var ta = Seed.TIME_ORDER[a.timeOfDay], tb = Seed.TIME_ORDER[b.timeOfDay];

@@ -6,6 +6,7 @@
  *      exercising simple propagation, concurrent edits, same-field conflicts, offline edits,
  *      and settings/office-day sync. This is what gives confidence the live sync is correct
  *      without needing a real Firebase project.
+ *   3) Form  — the real "Edit chore" form, run on its own page and its own made-up plan.
  */
 (function () {
   "use strict";
@@ -410,8 +411,13 @@
     var none = function () { return { done: false }; };
     same("fed: every day has one breakfast and one dinner to tick",
       [0, 1, 2, 3, 4, 5, 6].map(function (d) { return Logic.mealStatus(on(d), none, "00:00").map(function (m) { return m.meal + "@" + m.due; }).join(); }),
-      ["breakfast@06:15,dinner@18:15", "breakfast@06:15,dinner@17:30", "breakfast@06:15,dinner@18:15", "breakfast@06:15,dinner@17:30",
-       "breakfast@07:15,dinner@17:30", "breakfast@08:00,dinner@17:00", "breakfast@08:00,dinner@17:00"]);
+      ["breakfast@null,dinner@18:15", "breakfast@null,dinner@17:30", "breakfast@null,dinner@18:15", "breakfast@null,dinner@17:30",
+       "breakfast@null,dinner@17:30", "breakfast@null,dinner@17:00", "breakfast@null,dinner@17:00"]);
+    same("fed: breakfast has no set time, so it is late from midday",
+      ["11:59", "12:00"].map(function (n) { return Logic.mealStatus(on(0), none, n)[0].late; }), [false, true]);
+    same("order: feeding Roo comes first every day, ahead of the timed jobs",
+      [0, 1, 2, 3, 4, 5, 6].map(function (d) { return on(d)[0].meal; }),
+      ["breakfast", "breakfast", "breakfast", "breakfast", "breakfast", "breakfast", "breakfast"]);
     var bId = "20261221|roo-am-mon-thu|0";
     var st = Logic.mealStatus(on(0), function (id) { return id === bId ? { done: true, by: "anna", at: 5 } : { done: false }; }, "18:45");
     same("fed: a ticked meal says who and when, and is never late", [st[0].done, st[0].by, st[0].at, st[0].late], [true, "anna", 5, false]);
@@ -431,6 +437,58 @@
     same("fed: a day whose breakfast card was moved away says so",
       Logic.mealStatus(on(4).filter(function (c) { return c !== friCard; }), none, "12:00").map(function (m) { return m.meal + ":" + m.missing; }), ["breakfast:true", "dinner:false"]);
     eq("fed: a dinner card renamed in the app still counts as dinner", Logic.mealStatus(fri, none, "00:00")[1].due, "18:00");
+  })();
+
+  // The shopping list: adding, buying, changing and removing, then two phones at once.
+  (function () {
+    var S = RooHQ.Store, d = S.getDoc(), saved = d.shopping, savedBought = d.bought;
+    d.shopping = {}; d.bought = {};
+    function show() { return S.getShopping().map(function (i) { return (i.done ? "x " : "") + i.text; }); }
+    var milk = S.addShopping("  Milk ", "me"), eggs = S.addShopping("Eggs", "anna"), bread = S.addShopping("Bread", "me");
+    same("shopping: items stay in the order they were added", show(), ["Milk", "Eggs", "Bread"]);
+    same("shopping: the same item is not added twice", [S.addShopping("milk", "anna").was, S.getShopping().length], ["there", 3]);
+    same("shopping: empty items are not added", [S.addShopping("   ", "me"), S.addShopping(null, "me")], [null, null]);
+    S.setShoppingDone(milk.id, true, "anna");
+    same("shopping: a bought item moves below the rest and says who bought it", [show(), S.getShopping()[2].doneBy], [["Eggs", "Bread", "x Milk"], "anna"]);
+    same("shopping: adding something bought before puts it back at the end", [S.addShopping("Milk", "me").was, show()], ["bought", ["Eggs", "Bread", "Milk"]]);
+    S.renameShopping(eggs.id, "Eggs x 12"); S.renameShopping(bread.id, "  ");
+    same("shopping: items can be changed, and clearing the words removes one", show(), ["Eggs x 12", "Milk"]);
+    eq("shopping: long text is cut", S.addShopping(new Array(200).join("a"), "me").text.length, 120);
+    d.shopping.bad = { v: { text: 5 }, ts: 1 }; d.shopping.worse = { v: "x", ts: 1 }; d.shopping.none = { ts: 1 };
+    eq("shopping: odd saved values do not break the list", S.getShopping().length, 4);
+    d.shopping[eggs.id].ts = Date.now() + 600000;
+    var ahead = d.shopping[eggs.id].ts; S.renameShopping(eggs.id, "Eggs x 6");
+    assert("shopping: an edit wins over a phone whose clock is ahead", d.shopping[eggs.id].ts > ahead);
+    S.setShoppingDone(eggs.id, true, "me");
+    milk = S.getShopping().filter(function (i) { return i.text === "Milk"; })[0];
+    S.setShoppingDone(milk.id, true, "me"); S.setShoppingDone(milk.id, false, "anna");
+    same("shopping: unticking puts an item back in its place", [show().indexOf("Milk"), show().indexOf("x Eggs x 6"), show().length], [1, 3, 4]);
+    milk = S.getShopping()[1];
+    eq("shopping: removing several at once", S.removeShopping([eggs.id, milk.id, "gone"]), 2);
+    d.shopping = saved; d.bought = savedBought;
+    S.save();
+
+    var a, b, cloud, item = function (text) { return { text: text, at: 1, by: "me" }; };
+    function both(milk) { a = makeDoc(); b = makeDoc(); cloud = {}; a.shopping = { one: { v: item("Milk"), ts: 10 } }; if (milk) a.bought = { one: { v: { by: "me", at: 11 }, ts: 11 } }; meet(); }
+    function meet() { syncRound(a, cloud); syncRound(b, cloud); syncRound(a, cloud); syncRound(b, cloud); }
+    function sees(doc) { d.shopping = doc.shopping; d.bought = doc.bought || {}; var out = show(); d.shopping = saved; d.bought = savedBought; return out; }
+    // Runs a change on one of the two phones, as the app does.
+    function on(doc, fn) { d.shopping = doc.shopping; d.bought = doc.bought || (doc.bought = {}); fn(); d.shopping = saved; d.bought = savedBought; }
+    both(); a.shopping.three = { v: item("Jam"), ts: 12 }; b.shopping.two = { v: item("Eggs"), ts: 12 }; meet();
+    same("shopping: things added on two phones at once are both kept", [sees(a), sees(b)], [["Milk", "Jam", "Eggs"], ["Milk", "Jam", "Eggs"]]);
+    both(); on(a, function () { S.setShoppingDone("one", true, "me"); }); on(b, function () { S.renameShopping("one", "Milk 2L"); }); meet();
+    same("shopping: a tick and an edit at the same time both land", [sees(a), sees(b)], [["x Milk 2L"], ["x Milk 2L"]]);
+    both(true); on(a, function () { S.addShopping("milk", "me"); }); on(b, function () { S.removeShopping(["one"]); }); meet();
+    same("shopping: clearing on one phone keeps what the other just put back", [sees(a), sees(b)], [["milk"], ["milk"]]);
+    both(true); on(a, function () { S.setShoppingDone("one", false, "me"); }); on(b, function () { S.removeShopping(["one"]); }); meet();
+    same("shopping: the same when it was put back by unticking", [sees(a), sees(b)], [["Milk"], ["Milk"]]);
+    both(); on(b, function () { S.removeShopping(["one"]); }); on(a, function () { S.setShoppingDone("one", true, "me"); }); meet();
+    same("shopping: a late tick does not bring back a removed item", [sees(a), sees(b)], [[], []]);
+    S.save();
+    both(); var tick = Merge.mergeDocInto(b, { bought: { one: { v: { by: "me", at: 1 }, ts: 30 } } })[0], tidy = Merge.mergeDocInto(b, { shopping: { one: { ts: 31 } } })[0];
+    same("shopping: the other phone hears what was bought, and tidying up is not news", [tick.kind, tick.title, tick.by, tidy.kind], ["shopBought", "Milk", "me", "shopClear"]);
+    var news = Merge.mergeDocInto(makeDoc(), { shopping: { x: { v: item("Jam"), ts: 1 } } });
+    same("shopping: the other phone hears what was added", [news[0].kind, news[0].title], ["shopAdd", "Jam"]);
   })();
 
   // ids: each chore has its own key, a retired key is never reused, and no two cards in a week share an id
@@ -474,7 +532,7 @@
     assert("routine: old alternate walks removed", !wk.some(function (c) { return /^walk-roo-in-the/.test(c.templateKey); }));
     same("routine: the planned walk each day",
       [0, 1, 2, 3, 4, 5, 6].map(function (d) { return who(on(d, isWalk)).join(); }),
-      ["me@05:45", "me@05:45", "me@05:45", "me@05:45", "me@06:45", "both@08:30", "both@08:30"]);
+      ["me@null", "me@null", "me@null", "me@null", "me@null", "both@null", "both@null"]);
     function isDinner(c) { return c.title === "Roo's dinner"; }
     same("routine: Roo's dinner each day",
       [0, 1, 2, 3, 4, 5, 6].map(function (d) { return who(on(d, isDinner)).join(); }),
@@ -491,7 +549,7 @@
     same("merged: one walk-then-meal card per weekday (Alex's morning, 35 min)",
       [0, 1, 2, 3, 4].map(function (d) { var m = on(d, isWalk).filter(isMeal); return m.length + ":" + (m[0] && m[0].assignee) + ":" + (m[0] && m[0].minutes); }),
       ["1:me:35", "1:me:35", "1:me:35", "1:me:35", "1:me:35"]);
-    eq("merged: Monday morning card keeps the leave-at-07:00 note", on(0, isMeal)[0].notes, "30-minute walk. Back by 06:15, then her breakfast and get ready. Leave at 07:00.");
+    eq("merged: Monday morning card says the walk comes before work", on(0, isMeal)[0].notes, "30-minute walk, then her breakfast, before work.");
     var kitchen = wk.filter(function (c) { return c.templateKey === "kitchen-reset"; });
     eq("merged: one kitchen reset card a day", kitchen.length, 7);
     assert("merged: kitchen reset is Alex's, core, 25 minutes", kitchen.every(function (c) { return c.assignee === "me" && c.core && c.minutes === 25; }));
@@ -652,16 +710,96 @@
     assert("merge: doc without game sections takes them in", ok && bare.rewards.k.v.title === "T");
   })();
 
+  // ============ Edit chore form ============
+  // Runs index.html, store.js and app.js on a separate page with storage of its own and no sync, so the plan
+  // saved on this device is never read or changed. Browsers only allow this through a server, not from a file.
+  var notRun = "";
+  function readFile(path) {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", path, false);
+      x.send();
+      return x.status === 200 ? x.responseText : null;
+    } catch (e) { return null; }
+  }
+  var formFiles = ["index.html", "js/store.js", "js/app.js"].map(readFile);
+  if (formFiles.some(function (f) { return !f; })) {
+    notRun = "The Edit chore form tests did not run. Start serve.ps1 and open this page from http://localhost:8123/tests.html.";
+  } else (function () {
+    function openApp() {
+      var kept = { "roohq.phoneOwner": "me" };
+      var storage = {
+        getItem: function (k) { return kept.hasOwnProperty(k) ? kept[k] : null; },
+        setItem: function (k, v) { kept[k] = String(v); }
+      };
+      var page = new DOMParser().parseFromString(formFiles[0], "text/html");
+      var win = {
+        addEventListener: function () {},
+        RooHQ: { Seed: Seed, Logic: Logic, Merge: Merge, Game: RooHQ.Game, Sync: { init: function () {}, autoConnect: function () {} } }
+      };
+      [formFiles[1], formFiles[2]].forEach(function (code) {
+        new Function("window", "document", "localStorage", "navigator", "history", "location", "setTimeout", code)(
+          win, page, storage, {}, {}, {}, function () {});
+      });
+      var S = win.RooHQ.Store;
+      var who = page.getElementById("choreWho");
+      return {
+        page: page, who: who,
+        edit: function (key) { page.querySelector('.edit-btn[data-key="' + key + '"]').click(); },
+        save: function () { page.getElementById("saveChoreBtn").click(); },
+        choices: function () { return [].map.call(who.options, function (o) { return o.text; }).join(", "); },
+        saved: function (key) { return JSON.stringify(S.getTemplateEdit(key)); },
+        owners: function (key) {
+          return Logic.generateWeek(new Date(2026, 11, 21), [], S.effectiveBaseTemplates())
+            .filter(function (c) { return c.templateKey === key; }).map(function (c) { return c.assignee; }).join(",");
+        }
+      };
+    }
+
+    var app = openApp(), turns = app.owners("laundry");
+    assert("form: laundry starts out taking turns", turns === "me,anna,me,anna" || turns === "anna,me,anna,me", turns);
+    app.edit("laundry");
+    eq("form: laundry offers Take turns", app.choices(), "Both, Alex, Anna, Take turns");
+    eq("form: laundry has Take turns selected", app.who.value, "alternate");
+    app.save();
+    eq("form: saving laundry unchanged stores nothing", app.saved("laundry"), "null");
+    app.edit("laundry");
+    app.page.getElementById("choreNotes").value = "Towels too";
+    app.save();
+    eq("form: a new note on laundry stores only the note", app.saved("laundry"), '{"notes":"Towels too"}');
+    eq("form: laundry still takes turns after a new note", app.owners("laundry"), turns);
+    [["me", "me,me,me,me"], ["anna", "anna,anna,anna,anna"], ["both", "both,both,both,both"], ["alternate", turns]].forEach(function (c) {
+      app.edit("laundry");
+      app.who.value = c[0];
+      app.save();
+      eq("form: laundry can be set to " + c[0], app.owners("laundry"), c[1]);
+      app.edit("laundry");
+      eq("form: laundry opens again on " + c[0], app.who.value, c[0]);
+      eq("form: laundry set to " + c[0] + " still offers Take turns", app.choices(), "Both, Alex, Anna, Take turns");
+    });
+
+    app = openApp();
+    app.edit("kitchen-reset");
+    eq("form: other chores offer the same three choices", app.choices(), "Both, Alex, Anna");
+    eq("form: other chores open on their owner", app.who.value, "me");
+    app.save();
+    eq("form: saving another chore unchanged stores nothing", app.saved("kitchen-reset"), "null");
+    app.page.getElementById("addChoreBtn").click();
+    eq("form: a new chore offers the same three choices", app.choices(), "Both, Alex, Anna");
+    eq("form: a new chore opens on Both", app.who.value, "both");
+  })();
+
   // ---- report ----
   var pass = results.filter(function (r) { return r.pass; }).length;
   var total = results.length;
-  window.__rooTests = { pass: pass, total: total, results: results };
+  window.__rooTests = { pass: pass, total: total, results: results, notRun: notRun };
 
   var out = document.getElementById("out");
   if (out) {
     out.innerHTML =
-      '<h2 class="' + (pass === total ? "ok" : "bad") + '">' +
-      (pass === total ? "✓ " : "✗ ") + pass + " / " + total + " passed</h2>" +
+      '<h2 class="' + (pass === total && !notRun ? "ok" : "bad") + '">' +
+      (pass !== total ? "✗ " : notRun ? "" : "✓ ") + pass + " / " + total + " passed" + (notRun ? ", some not run" : "") + "</h2>" +
+      (notRun ? '<p class="bad">' + notRun + "</p>" : "") +
       results.map(function (r) {
         return '<div class="t ' + (r.pass ? "ok" : "bad") + '">' +
           (r.pass ? "✓" : "✗") + " " + r.name + (r.pass ? "" : " — " + r.detail) + "</div>";

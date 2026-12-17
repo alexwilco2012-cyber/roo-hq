@@ -29,7 +29,9 @@ window.RooHQ = window.RooHQ || {};
       templateEdits: {},    // seed key -> { v: { ...patched fields, deleted? }, ts }
       rewards: {},          // reward key -> { v: { kind, title, cost? } | null (deleted), ts }
       teamGoals: {},        // week stamp (Monday yyyymmdd) -> { v: team reward key, ts }
-      redemptions: {}       // id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
+      redemptions: {},      // id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
+      shopping: {},         // id -> { v: { text, at, by } | null (removed), ts }
+      bought: {}            // the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
     };
   }
 
@@ -60,7 +62,7 @@ window.RooHQ = window.RooHQ || {};
     if (d.officeDays && typeof d.officeDays === "object") base.officeDays = d.officeDays;
     if (d.customTemplates && typeof d.customTemplates === "object") base.customTemplates = d.customTemplates;
     if (d.templateEdits && typeof d.templateEdits === "object") base.templateEdits = d.templateEdits;
-    ["rewards", "teamGoals", "redemptions"].forEach(function (k) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought"].forEach(function (k) {
       if (d[k] && typeof d[k] === "object") base[k] = d[k];
     });
     return base;
@@ -346,6 +348,93 @@ window.RooHQ = window.RooHQ || {};
     writeRedemption(id, null);                   // tombstone: the points come back
   }
 
+  // --- shopping list (synced) ---------------------------------------------
+
+  var SHOP_MAX = 120; // letters in one item
+  function shopText(text) {
+    return String(text === null || text === undefined ? "" : text).replace(/\s+/g, " ").trim().slice(0, SHOP_MAX).trim();
+  }
+  function sameItem(a, b) { return a.toLowerCase() === b.toLowerCase(); }
+
+  // Every item: things to buy in the order they were added, then what has been bought, newest first.
+  function getShopping() {
+    var out = [];
+    Object.keys(doc.shopping).forEach(function (id) {
+      var v = doc.shopping[id] && doc.shopping[id].v, text = v && typeof v === "object" ? shopText(v.text) : "";
+      if (!text) return;
+      var b = doc.bought[id] && doc.bought[id].v;
+      out.push({ id: id, text: text, at: Number(v.at) || 0, by: v.by || null,
+                 done: !!b, doneAt: Number(b && b.at) || 0, doneBy: (b && b.by) || null });
+    });
+    return out.sort(function (a, b) {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return (a.done ? b.doneAt - a.doneAt : a.at - b.at) || (a.id < b.id ? -1 : 1);
+    });
+  }
+
+  // Always newer than the copy it replaces, so a phone whose clock is behind still wins when it changes something.
+  function writeShopping(changes, section) {
+    section = section || "shopping";
+    var patches = Object.keys(changes).map(function (id) {
+      var was = doc[section][id], field = { v: changes[id], ts: Math.max(now(), was ? was.ts + 1 : 0) };
+      doc[section][id] = field;
+      return { path: section + "/" + id, value: field };
+    });
+    if (!patches.length) return;
+    save();
+    emit("local", patches);
+  }
+  function shopItem(id) { return getShopping().filter(function (i) { return i.id === id; })[0]; }
+
+  // A bought item goes back on the list as a new one. If the other phone clears what was bought
+  // before it has caught up, only the old one goes.
+  function putOnList(text, at, by, old) {
+    var id = "s-" + now() + "-" + Math.floor(Math.random() * 1e9).toString(36), change = {};
+    change[id] = { text: text, at: at, by: by || null };
+    if (old) change[old.id] = null;
+    writeShopping(change);
+    return id;
+  }
+
+  // Adds one item. The same item twice is not added again, and one bought before goes back on the list.
+  // Returns { id, text, was: "new" | "there" | "bought" }, or null when there is nothing to add.
+  function addShopping(text, by) {
+    var clean = shopText(text), last = 0, old = null;
+    if (!clean) return null;
+    getShopping().forEach(function (i) {
+      if (i.at > last) last = i.at;
+      if (sameItem(i.text, clean) && (!old || (old.done && !i.done))) old = i;
+    });
+    if (old && !old.done) return { id: old.id, text: old.text, was: "there" };
+    // Always at the end of the list.
+    return { id: putOnList(clean, Math.max(now(), last + 1), by, old), text: clean, was: old ? "bought" : "new" };
+  }
+
+  function setShoppingDone(id, done, by) {
+    var i = shopItem(id), change = {};
+    if (!i || i.done === !!done) return false;
+    if (!done) { putOnList(i.text, i.at, by, i); return true; }
+    change[id] = { by: by || null, at: now() };
+    writeShopping(change, "bought");
+    return true;
+  }
+
+  // Clearing the words removes the item, as in Reminders.
+  function renameShopping(id, text) {
+    var clean = shopText(text), i = shopItem(id), change = {};
+    if (!i || i.text === clean) return false;
+    change[id] = clean ? { text: clean, at: i.at, by: i.by } : null;
+    writeShopping(change);
+    return true;
+  }
+
+  function removeShopping(ids) {
+    var gone = {};                               // tombstones, so the removal syncs
+    ids.forEach(function (id) { if (doc.shopping[id] && doc.shopping[id].v) gone[id] = null; });
+    writeShopping(gone);
+    return Object.keys(gone).length;
+  }
+
   // --- merge (remote) ----------------------------------------------------
 
   // Merge an incoming remote doc (delegates to the pure Merge engine).
@@ -401,7 +490,7 @@ window.RooHQ = window.RooHQ || {};
     Object.keys(doc.templateEdits).forEach(function (key) {
       patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
     });
-    ["rewards", "teamGoals", "redemptions"].forEach(function (section) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought"].forEach(function (section) {
       Object.keys(doc[section] || {}).forEach(function (key) {
         patches.push({ path: section + "/" + key, value: doc[section][key] });
       });
@@ -455,6 +544,11 @@ window.RooHQ = window.RooHQ || {};
     getRedemptions: getRedemptions,
     redeem: redeem,
     setRedemptionFulfilled: setRedemptionFulfilled,
-    cancelRedemption: cancelRedemption
+    cancelRedemption: cancelRedemption,
+    getShopping: getShopping,
+    addShopping: addShopping,
+    setShoppingDone: setShoppingDone,
+    renameShopping: renameShopping,
+    removeShopping: removeShopping
   };
 })(window.RooHQ);

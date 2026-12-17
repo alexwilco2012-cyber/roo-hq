@@ -43,11 +43,13 @@ window.RooHQ = window.RooHQ || {};
     wireSettings();
     wireChoreForm();
     wireRewards();
+    wireShopping();
     wireWhoSheet();
 
     Store.onChange(function (ev) {
       render();
       if (!els.rewardsSheet.hidden && !editingInRewards()) renderRewards();
+      renderShopping();
       if (ev && ev.source === "remote" && ev.announce) {
         var msg = describeChanges(ev.changes);
         if (msg) toast(msg);
@@ -58,6 +60,7 @@ window.RooHQ = window.RooHQ || {};
     Sync.autoConnect();
 
     render();
+    renderShopping();
     if (!Store.phoneRole()) openWhoSheet();
     window.addEventListener("resize", measureTopbar);
     // Phones keep the app open in the background, so redraw on return: "fed" must mean fed today.
@@ -74,7 +77,8 @@ window.RooHQ = window.RooHQ || {};
      "addChoreBtn", "choreSheet", "choreSheetTitle", "choreTitle", "choreCategory", "choreSchedule",
      "choreDay", "choreDayRow", "choreDaysRow", "choreDays", "choreClock", "choreClockHint", "choreMinutes", "chorePtsHint",
      "choreCore", "choreTime", "choreWho", "choreNotes", "saveChoreBtn", "deleteChoreBtn",
-     "rewardsSheet", "rewardsBody", "whoSheet"
+     "rewardsSheet", "rewardsBody", "whoSheet",
+     "shoppingBtn", "shoppingCount", "shoppingSheet", "shoppingForm", "shoppingNew", "shoppingList"
     ].forEach(function (id) { els[id] = $(id); });
   }
 
@@ -239,7 +243,7 @@ window.RooHQ = window.RooHQ || {};
           return '<span class="fed">' + name + " ✓" + (m.by ? " " + esc(Store.name(m.by)) : "") + (m.at ? " " + clock(new Date(m.at)) : "") + "</span>";
         }
         if (m.missing) return '<span class="late">no ' + m.meal + " card today</span>";
-        return m.late ? '<span class="late">' + name + " not ticked, was due " + m.due + "</span>" : name + (m.due ? " due " + m.due : " not ticked");
+        return m.late ? '<span class="late">' + name + " not ticked" + (m.due ? ", was due " + m.due : "") + "</span>" : name + (m.due ? " due " + m.due : " not ticked");
       }).join(" · ") + "</div>";
     }
 
@@ -436,12 +440,15 @@ window.RooHQ = window.RooHQ || {};
 
   // Build a short toast describing what just synced in from the other phone.
   function describeChanges(changes) {
-    if (!changes || !changes.length) return null;
+    changes = (changes || []).filter(function (c) { return c.kind !== "shopClear"; });
+    if (!changes.length) return null;
     // Redemptions are always worth saying, even in a big batch.
     var redeems = changes.filter(function (c) { return c.kind === "redeem"; }).map(function (c) {
       return Store.name(c.who) + " redeemed: " + (c.title || "a reward");
     });
     if (redeems.length) return redeems.join(" · ");
+    var shop = changes.filter(function (c) { return /^shop/.test(c.kind); });
+    if (shop.length === changes.length && shop.length > 2) return "Shopping list updated.";
     if (changes.length > 2) return "Plan updated.";
     return changes.map(function (c) {
       if (c.kind === "assignee") return Store.name(c.value) + ": “" + shorten(titleFromId(c.id)) + "”";
@@ -455,6 +462,9 @@ window.RooHQ = window.RooHQ || {};
       if (c.kind === "templateRemove") return "A chore was removed";
       if (c.kind === "rewardEdit" || c.kind === "rewardRemove") return "Rewards updated";
       if (c.kind === "teamGoal") return "Team reward: " + rewardTitle(c.value);
+      if (c.kind === "shopAdd") return "🛒 " + shorten(c.title || "Shopping");
+      if (c.kind === "shopBought") return "🛒 Bought: " + shorten(c.title || "");
+      if (c.kind === "shopEdit" || c.kind === "shopRemove") return "Shopping list updated";
       if (c.kind === "redeemFulfilled") return (c.value ? "Reward given: " : "Reward not given yet: ") + (c.title || "");
       if (c.kind === "redeemCancel") return "Redemption cancelled: " + (c.title || "");
       return "Updated";
@@ -698,6 +708,79 @@ window.RooHQ = window.RooHQ || {};
 
   // ---------- rewards ----------
   var rewardsUI = { confirmKey: null, editing: false };
+
+  // ---------- shopping list ----------
+  var boughtOpen = false, shopHold = false;
+
+  function wireShopping() {
+    els.shoppingBtn.addEventListener("click", function () { els.shoppingSheet.hidden = false; renderShopping(); });
+    document.querySelectorAll('[data-close="shopping"]').forEach(function (b) {
+      b.addEventListener("click", function () {
+        addTyped();                                // words typed but not added are kept, not lost
+        if (document.activeElement) document.activeElement.blur();
+        els.shoppingSheet.hidden = true;
+      });
+    });
+    // Enter adds the item and leaves the box ready for the next one.
+    els.shoppingForm.addEventListener("submit", function (e) { e.preventDefault(); addTyped(); els.shoppingNew.focus(); });
+    // A list pasted in becomes one item per line.
+    els.shoppingNew.addEventListener("paste", function (e) {
+      var text = (e.clipboardData && e.clipboardData.getData("text")) || "";
+      if (!/\n/.test(text.trim())) return;
+      e.preventDefault();
+      text.split("\n").forEach(function (line) { Store.addShopping(line, Store.phoneRole()); });
+    });
+    els.shoppingList.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-shop]");
+      if (!b) return;
+      var act = b.getAttribute("data-shop"), id = b.getAttribute("data-id");
+      if (act === "tick") Store.setShoppingDone(id, b.getAttribute("aria-checked") !== "true", Store.phoneRole());
+      else if (act === "remove") Store.removeShopping([id]);
+      else if (act === "clear") Store.removeShopping(Store.getShopping().filter(function (i) { return i.done; }).map(function (i) { return i.id; }));
+      else if (act === "bought") { boughtOpen = !boughtOpen; renderShopping(); }
+    });
+    els.shoppingList.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.tagName === "TEXTAREA") { e.preventDefault(); e.target.blur(); } });
+    // The box grows with the words, so a long item can always be read.
+    els.shoppingList.addEventListener("input", function (e) { e.target.parentNode.setAttribute("data-text", e.target.value); });
+    els.shoppingList.addEventListener("focusout", function (e) {
+      if (e.target.tagName !== "TEXTAREA") return;
+      // The list is not redrawn until the press that took the focus away has landed, or that press would be lost.
+      shopHold = true;
+      // Only what was really changed here is saved, so looking at an item cannot undo the other phone's edit.
+      if (e.target.value !== e.target.defaultValue) Store.renameShopping(e.target.getAttribute("data-id"), e.target.value);
+      setTimeout(function () { shopHold = false; renderShopping(); }, 250);
+    });
+  }
+
+  function addTyped() {
+    var added = Store.addShopping(els.shoppingNew.value, Store.phoneRole());
+    els.shoppingNew.value = "";
+    if (added && added.was === "there") toast(added.text + " is already on the list.");
+  }
+
+  function renderShopping() {
+    var list = Store.getShopping(), open = list.filter(function (i) { return !i.done; }), bought = list.filter(function (i) { return i.done; });
+    els.shoppingCount.hidden = !open.length;
+    els.shoppingCount.textContent = open.length;
+    els.shoppingBtn.setAttribute("aria-label", "Shopping list, " + plural(open.length, "item") + " to buy");
+    var a = document.activeElement;
+    if (shopHold || (a && a.tagName === "TEXTAREA" && els.shoppingList.contains(a))) return;   // an item is being changed
+    var h = open.map(shopRow).join("") || '<p class="shop-empty">Nothing to buy.</p>';
+    if (bought.length) {
+      h += '<div class="shop-head"><button class="text-btn" type="button" data-shop="bought" aria-expanded="' + boughtOpen + '">' + bought.length + " bought " + (boughtOpen ? "▾" : "▸") + "</button>" +
+           (boughtOpen ? '<button class="text-btn" type="button" data-shop="clear">Clear</button>' : "") + "</div>";
+      if (boughtOpen) h += bought.map(shopRow).join("");
+    }
+    els.shoppingList.innerHTML = h;
+  }
+
+  function shopRow(i) {
+    var who = i.done ? i.doneBy : i.by, id = esc(i.id);
+    return '<div class="shop-row' + (i.done ? " bought" : "") + '"><button class="shop-tick" type="button" role="checkbox" data-shop="tick" data-id="' + id + '" aria-checked="' + i.done +
+           '" aria-label="' + esc(i.text) + ', bought"><span>' + (i.done ? "✓" : "") + '</span></button><div class="shop-text" data-text="' + esc(i.text) + '"><textarea rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" data-id="' + id +
+           '" aria-label="Change ' + esc(i.text) + '">' + esc(i.text) + "</textarea></div>" + (who && who !== Store.phoneRole() ? "<small>" + esc(Store.name(who)) + "</small>" : "") +
+           '<button class="shop-x" type="button" data-shop="remove" data-id="' + id + '" aria-label="Remove ' + esc(i.text) + '">×</button></div>';
+  }
 
   function wireRewards() {
     document.querySelectorAll('[data-close="rewards"]').forEach(function (b) {
@@ -980,11 +1063,20 @@ window.RooHQ = window.RooHQ || {};
     return out;
   }
 
+  // Who can be chosen. A built-in chore that takes turns ("alternate" in seed.js) also offers that, even after
+  // it was given to one person or Both, so saving another change keeps the turns and they can be put back.
+  function whoOptionsFor(tpl) {
+    var options = ["both", "me", "anna"].map(function (role) { return [role, Store.name(role)]; });
+    var turns = !!tpl && (tpl.defaultAssignee === "alternate" || Seed.TEMPLATES.some(function (t) {
+      return t.key === editingKey && t.defaultAssignee === "alternate";
+    }));
+    if (turns) options.push(["alternate", "Take turns"]);
+    return options;
+  }
+
   function openChoreForm(key) {
     editingKey = key || null;
     var catOptions = Object.keys(Seed.CATEGORIES).map(function (k) { return [k, Seed.CATEGORIES[k].label]; });
-    var whoOptions = [["both", Store.name("both")], ["me", Store.name("me")], ["anna", Store.name("anna")]];
-
     var tpl = editingKey ? Store.getEffectiveTemplate(editingKey) : null;
     var defaultDay = String(Logic.dayIndexOf(new Date()));
     els.choreSheetTitle.textContent = editingKey ? "Edit chore" : "New chore";
@@ -994,7 +1086,7 @@ window.RooHQ = window.RooHQ || {};
     fillSelect(els.choreSchedule, CADENCE_OPTIONS, tpl ? (tpl.cadence || "weekly") : "weekly");
     fillSelect(els.choreDay, DAY_OPTIONS, tpl && typeof tpl.dayIndex === "number" ? String(tpl.dayIndex) : defaultDay);
     fillSelect(els.choreTime, TIME_OPTIONS, tpl ? (tpl.timeOfDay || "anytime") : "anytime");
-    fillSelect(els.choreWho, whoOptions, tpl ? tpl.defaultAssignee : "both");
+    fillSelect(els.choreWho, whoOptionsFor(tpl), tpl ? tpl.defaultAssignee : "both");
     fillDays(tpl ? tpl.days : null);
     els.choreClock.value = tpl ? (Logic.validTime(tpl.time) || "") : "";
     els.choreMinutes.value = tpl ? Logic.minutesOf(tpl) : Seed.DEFAULT_MINUTES;
