@@ -185,6 +185,8 @@ window.RooHQ = window.RooHQ || {};
         var date = dateForDayIndex(monday, di);
         // `startsOn` (yyyymmdd) holds a chore back until that date.
         if (tpl.startsOn && stamp(date) < String(tpl.startsOn)) return;
+        // `skipDates` (a list of yyyymmdd) leaves a chore out on single dates, such as Christmas Day.
+        if (Array.isArray(tpl.skipDates) && tpl.skipDates.indexOf(stamp(date)) >= 0) return;
         // `byDay` gives one weekday its own time (Alex's gym is at 12:30 on Fridays). It is still the
         // same chore with the same instance ids, so ticks and swaps saved for that day keep applying.
         // Editing the chore's time in the app changes the general time; the per-day time stays.

@@ -57,7 +57,7 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
 ## The routine
 
 - **Roo**: two 30-minute walks and two meals a day. Monday to Thursday Alex walks her at 06:00 and gives
-  breakfast. Evenings: Alex walks her at 17:30 then gives dinner on Monday and Wednesday; Anna does the
+  breakfast. Evenings: Alex walks her at 18:15, after the gym, then gives dinner on Monday and Wednesday; Anna does the
   same at 17:00 on Tuesday and Thursday. Friday: Alex walks her at 06:45 and gives breakfast and dinner
   (17:30); Anna walks her at 18:15. Weekends: a morning out together at 08:30 (an hour or more), an
   evening walk together (17:30 Saturday, 17:45 Sunday), Anna does breakfast at 08:00 and Alex dinner at 17:00.
@@ -68,7 +68,8 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   orange (plastic and cans), starting with black on 16 November 2026. The Sunday 19:00 chore names the
   right bin.
 - **Sunday 17:30 week check-in** (both): Anna's office days, tell Anna's mum, meals.
-- **Alex's gym**: home gym Monday and Wednesday at 05:30, and Friday at 12:30 (at lunch), from 16 November 2026.
+- **Alex's gym**: home gym Monday and Wednesday at 17:45, and Friday at 12:30 (at lunch). Christmas Day and New Year's Day
+  are left out (`skipDates` in `js/seed.js`).
 - Chores can have a clock time (shown on the card and used for order) and a set of weekdays, so one
   chore can run Monday to Thursday only.
 - A built-in chore can have a fixed time on a weekday (`byDay` in `js/seed.js`). Alex's gym uses it:

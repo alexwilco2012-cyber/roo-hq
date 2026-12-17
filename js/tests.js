@@ -362,18 +362,22 @@
   (function () {
     var tpls = [{ key: "t-start", title: "S", category: "gym", cadence: "daily", days: [0, 2, 4], defaultAssignee: "me", startsOn: "20240103" }];
     same("startsOn: nothing before the start date", genKeys(monday, tpls).map(function (c) { return c.dayIndex; }), [2, 4]);
-    // Alex's home gym: one chore. Monday and Wednesday at 05:30, Friday at 12:30.
+    // Alex's home gym: one chore. Monday and Wednesday at 17:45, Friday at 12:30.
     function alexGym(mon) { return Logic.generateWeek(mon).filter(function (c) { return c.templateKey === "gym-alex-home"; }); }
     var gym16 = alexGym(new Date(2026, 10, 16));
     eq("Alex's home gym: not before 16 Nov 2026", alexGym(new Date(2026, 10, 9)).length, 0);
-    same("Alex's home gym: Mon and Wed at 05:30, Fri at 12:30, from 16 Nov",
-      gym16.map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@05:30", "2@05:30", "4@12:30"]);
+    same("Alex's home gym: Mon and Wed at 17:45, Fri at 12:30, from 16 Nov",
+      gym16.map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@17:45", "2@17:45", "4@12:30"]);
     same("Alex's home gym: card ids are unchanged, so ticks and swaps already saved still apply",
       gym16.map(function (c) { return c.instanceID; }), ["20261116|gym-alex-home|0", "20261116|gym-alex-home|2", "20261116|gym-alex-home|4"]);
     assert("Alex's home gym: every session is Alex's, 30 minutes, bonus",
       gym16.length === 3 && gym16.every(function (c) { return c.assignee === "me" && c.minutes === 30 && !c.core; }));
     same("Alex's home gym: same sessions the week after",
-      alexGym(new Date(2026, 10, 23)).map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@05:30", "2@05:30", "4@12:30"]);
+      alexGym(new Date(2026, 10, 23)).map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@17:45", "2@17:45", "4@12:30"]);
+    same("Alex's home gym: no card on Christmas Day or New Year's Day, and Friday is back on 8 January",
+      [21, 28, 35].map(function (d) { return alexGym(new Date(2026, 11, d)).map(function (c) { return c.dayIndex; }).join(""); }), ["02", "02", "024"]);
+    var gymMon = Logic.generateWeek(new Date(2026, 11, 21)).filter(function (c) { return c.dayIndex === 0; }).map(function (c) { return c.templateKey; });
+    assert("Alex's home gym: on Monday it comes before Roo's evening walk", gymMon.indexOf("gym-alex-home") >= 0 && gymMon.indexOf("gym-alex-home") < gymMon.indexOf("roo-pm-mon-wed"));
     eq("Alex's home gym: it is the only gym chore of Alex's own in the plan",
       Seed.TEMPLATES.filter(function (t) { return t.category === "gym" && t.defaultAssignee === "me"; }).map(function (t) { return t.key; }).join(), "gym-alex-home");
     var friKeys = Logic.generateWeek(new Date(2026, 10, 16)).filter(function (c) { return c.dayIndex === 4; }).map(function (c) { return c.templateKey; });
@@ -418,8 +422,8 @@
         if (had) edits["gym-alex-home"] = prev; else delete edits["gym-alex-home"];
       }
     }
-    same("gym + saved edit: days Mon, Wed, Fri still give one Friday card at 12:30", gymWith({ days: [0, 2, 4] }), ["0@05:30", "2@05:30", "4@12:30"]);
-    same("gym + saved edit: Friday taken off the days stays off", gymWith({ days: [0, 2] }), ["0@05:30", "2@05:30"]);
+    same("gym + saved edit: days Mon, Wed, Fri still give one Friday card at 12:30", gymWith({ days: [0, 2, 4] }), ["0@17:45", "2@17:45", "4@12:30"]);
+    same("gym + saved edit: Friday taken off the days stays off", gymWith({ days: [0, 2] }), ["0@17:45", "2@17:45"]);
     same("gym + saved edit: a removed chore stays removed", gymWith({ deleted: true }), []);
     same("gym + saved edit: a typed time moves Monday and Wednesday, Friday stays 12:30", gymWith({ time: "06:00" }), ["0@06:00", "2@06:00", "4@12:30"]);
     same("gym + saved edit: a cleared time leaves Friday at 12:30", gymWith({ time: "" }), ["0@null", "2@null", "4@12:30"]);
@@ -472,9 +476,9 @@
     for (var di = 0; di < 7; di++) { if (on(di, isWalk).length !== 2 || on(di, isMeal).length !== 2) ok = false; }
     assert("routine: two walks and two meals every day", ok);
     assert("routine: old alternate walks removed", !wk.some(function (c) { return /^walk-roo-in-the/.test(c.templateKey); }));
-    same("routine: Monday walks are Alex's at 06:00 and 17:30", who(on(0, isWalk)), ["me@06:00", "me@17:30"]);
+    same("routine: Monday walks are Alex's at 06:00 and 18:15", who(on(0, isWalk)), ["me@06:00", "me@18:15"]);
     same("routine: Tuesday evening card is Anna's at 17:00", who(on(1, isWalk)), ["me@06:00", "anna@17:00"]);
-    same("routine: Wednesday evening card is Alex's at 17:30", who(on(2, isWalk)), ["me@06:00", "me@17:30"]);
+    same("routine: Wednesday evening card is Alex's at 18:15", who(on(2, isWalk)), ["me@06:00", "me@18:15"]);
     same("routine: Thursday evening card is Anna's at 17:00", who(on(3, isWalk)), ["me@06:00", "anna@17:00"]);
     same("routine: Friday walks are Alex 06:45, Anna 18:15", who(on(4, isWalk)), ["me@06:45", "anna@18:15"]);
     same("routine: Sunday walks are shared at 08:30 and 17:45", who(on(6, isWalk)), ["both@08:30", "both@17:45"]);

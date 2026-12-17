@@ -50,7 +50,7 @@ window.RooHQ = window.RooHQ || {};
     // Where the same person walks and feeds her back to back, it is one card.
     // Monday to Thursday: Alex does the early walk and breakfast before work. Evenings: Alex on Monday and Wednesday, Anna on Tuesday and Thursday.
     { key: 'roo-am-mon-thu', title: 'Walk Roo, then her breakfast', category: 'dog', cadence: 'daily', days: [0, 1, 2, 3], dayIndex: 0, time: '06:00', timeOfDay: 'morning', defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 35, core: true, notes: 'Back by 06:30, then 30 minutes to get ready. Leave at 07:00.' },
-    { key: 'roo-pm-mon-wed', title: 'Walk Roo, then her dinner', category: 'dog', cadence: 'daily', days: [0, 2], dayIndex: 0, time: '17:30', timeOfDay: 'evening', defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 35, core: true, notes: 'Straight after getting home. Dinner at 18:00.' },
+    { key: 'roo-pm-mon-wed', title: 'Walk Roo, then her dinner', category: 'dog', cadence: 'daily', days: [0, 2], dayIndex: 0, time: '18:15', timeOfDay: 'evening', defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 35, core: true, notes: 'After Alex\'s gym. Dinner at about 18:50.' },
     // Tuesday and Thursday evenings are Anna's (she is home). On her office days they move to Alex.
     { key: 'roo-pm-tue-thu', title: 'Walk Roo, then her dinner', category: 'dog', cadence: 'daily', days: [1, 3], dayIndex: 1, time: '17:00', timeOfDay: 'evening', defaultAssignee: 'anna', slot: 0, locked: false, seasonal: false, minutes: 35, core: true, notes: null },
     // Friday: Alex works from home.
@@ -69,11 +69,12 @@ window.RooHQ = window.RooHQ || {};
     { key: 'play-with-roo', title: 'Play with Roo', category: 'dog', cadence: 'daily', dayIndex: 0, timeOfDay: 'anytime', defaultAssignee: 'both', slot: 0, locked: false, seasonal: false, minutes: 15, core: false, notes: null },
     { key: 'pick-up-roo-s-poops', title: 'Pick up Roo\'s poops', category: 'dog', cadence: 'daily', dayIndex: 0, timeOfDay: 'anytime', defaultAssignee: 'both', slot: 0, locked: false, seasonal: false, minutes: 5, core: false, notes: null },
     { key: 'gym-workout-together', title: 'Gym — workout together', category: 'gym', cadence: 'weekly', dayIndex: 5, timeOfDay: 'anytime', defaultAssignee: 'both', slot: 0, locked: false, seasonal: false, minutes: 60, core: false, notes: 'The joint Saturday session.' },
-    // Alex's home gym: Monday and Wednesday at 05:30, Friday at 12:30 (at lunch).
+    // Alex's home gym: Monday and Wednesday at 17:45, straight in from work, Friday at 12:30 (at lunch).
+    // No Friday session on Christmas Day or New Year's Day.
     // It stays ONE chore with one key, and `byDay` gives Friday its own time. Splitting Friday into a
     // second chore would change that card's id (stamp|key|day), and ticks, swaps and in-app edits
     // already saved on the phones under the old id would stop applying.
-    { key: 'gym-alex-home', title: 'Alex\'s home gym', category: 'gym', cadence: 'daily', days: [0, 2, 4], dayIndex: 0, time: '05:30', timeOfDay: 'morning', byDay: { 4: { time: '12:30', timeOfDay: 'midday' } }, defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 30, core: false, startsOn: '20261116', notes: 'Home gym, 30 minutes. Before Roo\'s morning walk on Monday and Wednesday. At lunch, after the dog walk, on Friday.' },
+    { key: 'gym-alex-home', title: 'Alex\'s home gym', category: 'gym', cadence: 'daily', days: [0, 2, 4], dayIndex: 0, time: '17:45', timeOfDay: 'evening', byDay: { 4: { time: '12:30', timeOfDay: 'midday' } }, defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 30, core: false, startsOn: '20261116', skipDates: ['20261225', '20270101'], notes: 'Home gym. Short sessions to start with, building up to 30 minutes. Straight in from work on Monday and Wednesday, before Roo\'s evening walk. At lunch on Friday.' },
     { key: 'gym-anna-tue', title: 'Gym — Anna', category: 'gym', cadence: 'weekly', dayIndex: 1, timeOfDay: 'evening', defaultAssignee: 'anna', slot: 0, locked: false, seasonal: false, minutes: 60, core: false, notes: 'Evening session, staggered with Alex.' },
     { key: 'gym-anna-thu', title: 'Gym — Anna', category: 'gym', cadence: 'weekly', dayIndex: 3, timeOfDay: 'evening', defaultAssignee: 'anna', slot: 0, locked: false, seasonal: false, minutes: 60, core: false, notes: 'Evening session.' },
     { key: 'gym-anna-flex', title: 'Gym — Anna (flexible)', category: 'gym', cadence: 'weekly', dayIndex: 4, timeOfDay: 'anytime', defaultAssignee: 'anna', slot: 0, locked: false, seasonal: false, minutes: 60, core: false, notes: 'Fourth session — move it to whenever suits.' },
@@ -224,6 +225,6 @@ window.RooHQ = window.RooHQ || {};
     DEFAULT_MINUTES: 10,
     POINTS_PER_LEVEL: 250,
     DOG: { name: "Roo", type: "Golden Retriever", pronouns: "she/her" },
-    GYM: { note: "Alex: home gym on Monday and Wednesday at 05:30 and on Friday at 12:30, 30 minutes. Anna: Tuesday and Thursday evenings plus one flexible session. Saturday is a joint workout." }
+    GYM: { note: "Alex: home gym on Monday and Wednesday at 17:45 and on Friday at 12:30, up to 30 minutes. Anna: Tuesday and Thursday evenings plus one flexible session. Saturday is a joint workout." }
   };
 })(window.RooHQ);
