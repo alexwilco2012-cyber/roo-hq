@@ -1,5 +1,5 @@
 /* Life HQ service worker — caches the app shell so it works offline. */
-var CACHE = "roohq-v19";
+var CACHE = "roohq-v20";
 var ASSETS = [
   "./", "./index.html", "./styles.css", "./manifest.webmanifest",
   "./js/firebase-config.js", "./js/seed.js", "./js/logic.js", "./js/game.js", "./js/merge.js",

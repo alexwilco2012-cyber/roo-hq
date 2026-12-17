@@ -220,6 +220,7 @@ window.RooHQ = window.RooHQ || {};
     RETIRED_MINUTES: RETIRED_MINUTES,
     DEFAULT_MINUTES: 10,
     POINTS_PER_LEVEL: 250,
+    START: "20261221",   // the Monday points and streaks begin; ticks before it are kept but score nothing
     DOG: { name: "Roo", type: "Golden Retriever", pronouns: "she/her" },
     GYM: { note: "Anna: Tuesday and Thursday evenings plus one flexible session. Saturday is a joint workout. Alex's own sessions are in Alex HQ." }
   };

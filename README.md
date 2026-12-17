@@ -46,6 +46,8 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   saved with the tick, so later edits don't change history. Unticking takes them back.
 - **This phone belongs to.** On first open the app asks whose phone it is (Settings to change). That
   person gets the credit for ticks from this phone. Only stored on the phone, never synced.
+- **Start date.** Points, streaks and levels begin on Monday 21 December 2026 (`START` in `js/seed.js`). Ticks made before
+  it are kept and still show who fed Roo, but score nothing.
 - **Scoreboard** (top of the screen): this week's points, streak and level for each of you, plus a
   team bar. **Streak** = days in a row with every one of your core jobs done (today counts once it's
   complete and never breaks the run while it's in progress). **Level** = one level per 250 lifetime

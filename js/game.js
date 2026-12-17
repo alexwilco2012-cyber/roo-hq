@@ -31,7 +31,10 @@ window.RooHQ = window.RooHQ || {};
     return [];
   }
 
-  // Sum points from the overrides map.
+  // Whether a day or a week (its yyyymmdd stamp) is in the game yet.
+  function started(ymd) { return String(ymd) >= Seed.START; }
+
+  // Sum points from the overrides map. Weeks before Seed.START score nothing.
   //  opts.prefix   — only instance ids starting with "<prefix>|" (a week stamp), or all if absent
   //  opts.ptsOf(id)      — points for an old done field that has no `pts`
   //  opts.assigneeOf(id) — assignee for an old done field that has no `owner`
@@ -42,6 +45,7 @@ window.RooHQ = window.RooHQ || {};
     var pre = opts.prefix ? opts.prefix + "|" : null;
     Object.keys(overrides || {}).forEach(function (id) {
       if (pre && id.indexOf(pre) !== 0) return;
+      if (!started(id.split("|")[0])) return;
       var o = overrides[id];
       var d = o && o.done;
       if (!d || !d.v) return;
@@ -67,11 +71,12 @@ window.RooHQ = window.RooHQ || {};
     return coreFor(chores, person, assigneeOf).every(function (c) { return isDone(c.instanceID); });
   }
 
-  // Consecutive kept days for `person`, ending today. Today adds one once complete but does
+  // Consecutive kept days for `person`, ending today and going back no further than Seed.START. Today adds one once complete but does
   // not break the run while incomplete. Walks back from yesterday, at most `maxDays` days.
   //  weekFn(monday) -> that week's chores (already without hidden seasonal chores)
   function streak(person, today, weekFn, assigneeOf, isDone, maxDays) {
     if (maxDays == null) maxDays = 60;
+    if (!started(Logic.stamp(today))) return 0;
     var cache = {};
     function choresOn(date) {
       var mon = Logic.mondayStart(date);
@@ -83,6 +88,7 @@ window.RooHQ = window.RooHQ || {};
     var n = dayKept(choresOn(today), person, assigneeOf, isDone) ? 1 : 0;
     for (var i = 1; i <= maxDays; i++) {
       var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+      if (!started(Logic.stamp(d))) break;
       if (!dayKept(choresOn(d), person, assigneeOf, isDone)) break;
       n++;
     }
@@ -180,6 +186,7 @@ window.RooHQ = window.RooHQ || {};
     PEOPLE: PEOPLE,
     points: points,
     creditFor: creditFor,
+    started: started,
     tally: tally,
     coreFor: coreFor,
     dayKept: dayKept,

@@ -138,6 +138,12 @@ window.RooHQ = window.RooHQ || {};
     return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, 60);
   }
 
+  // Points and streaks begin on Seed.START. Before that the week on screen says so instead of scoring.
+  function inGame() { return Game.started(Logic.stamp(currentMonday)); }
+  function startText() {
+    return "Points " + (Game.started(Logic.stamp(new Date())) ? "started" : "start") + " on Monday " + fmtDate(Logic.dateFromStamp(Seed.START));
+  }
+
   function teamRewards() { return Store.getRewards().filter(function (r) { return r.kind === "team"; }); }
   function personalRewards() {
     return Store.getRewards().filter(function (r) { return r.kind === "personal"; })
@@ -252,6 +258,11 @@ window.RooHQ = window.RooHQ || {};
     });
     h += "</div>";
 
+    if (!inGame()) {
+      els.scoreboard.innerHTML = h + '<div class="team"><div class="team-head"><span><b>' + startText() +
+        '</b></span><span class="link">Rewards ›</span></div></div>';
+      return;
+    }
     var pct = team.target ? Math.min(100, Math.round(team.total / team.target * 100)) : 0;
     var goalTitle = team.goal ? team.goal.title : "the team reward";
     h += '<div class="team' + (team.full ? " full" : "") + '">';
@@ -309,7 +320,7 @@ window.RooHQ = window.RooHQ || {};
       h += '<button class="bonus-toggle' + (open ? " open" : "") + '" data-act="bonus" data-ymd="' + ymd +
            '" aria-expanded="' + open + '"><span>Bonus jobs <span class="muted">· ' + bonus.length +
            (bonusDone ? " (" + bonusDone + " done)" : "") + '</span></span><span class="bonus-pts">' +
-           (avail ? "+" + avail + " pts" : "all done") + '</span><span class="chev" aria-hidden="true">›</span></button>';
+           (!avail ? "all done" : inGame() ? "+" + avail + " pts" : "") + '</span><span class="chev" aria-hidden="true">›</span></button>';
       if (open) {
         h += '<div class="day-chores bonus">';
         bonus.forEach(function (c) { h += choreHTML(c); });
@@ -345,7 +356,7 @@ window.RooHQ = window.RooHQ || {};
     h += '<div class="chore-main">';
     h += '<div class="chore-title">' + esc(c.title) + "</div>";
     var time = c.time || Seed.TIME_LABEL[c.timeOfDay];
-    h += '<div class="chore-meta"><span class="pts" title="' + plural(pts, "point") + '">+' + pts + "</span>" +
+    h += '<div class="chore-meta">' + (inGame() ? '<span class="pts" title="' + plural(pts, "point") + '">+' + pts + "</span>" : "") +
          '<span class="cat-ico">' + cat.icon + "</span> " + esc(cat.label) +
          (time ? " · " + esc(time) : "") + "</div>";
     if (c.notes) h += '<div class="chore-notes">' + esc(c.notes) + "</div>";
@@ -517,6 +528,7 @@ window.RooHQ = window.RooHQ || {};
     var teamBefore = teamInfo(currentMonday).full;
 
     Store.setDone(id, true, by, { pts: pts, owner: assignee });   // re-renders
+    if (!inGame()) { toast("Ticked. " + startText() + "."); return; }
     floatPoints(rect, pts);
 
     var after = coreStatus(chore.dayIndex);
@@ -737,7 +749,7 @@ window.RooHQ = window.RooHQ || {};
     if (!teamRewards().length) h += '<p class="hint">No team rewards yet. Add one below.</p>';
     h += "</div>";
     h += '<div class="team' + (team.full ? " full" : "") + '"><div class="team-head"><span>' +
-         (team.full ? "Unlocked. Enjoy it." : "Team points") + "</span><strong>" + team.total + "/" + team.target +
+         (!inGame() ? startText() : team.full ? "Unlocked. Enjoy it." : "Team points") + "</span><strong>" + (inGame() ? team.total + "/" + team.target : "") +
          '</strong></div><div class="bar"><div class="bar-fill" style="width:' + pct + '%"></div></div></div>';
     h += '<p class="hint">Fill the bar together. The target is the points of all core jobs this week.</p>';
     h += "</section>";

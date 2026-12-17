@@ -240,6 +240,20 @@
   function same(name, a, b) { eq(name, JSON.stringify(a), JSON.stringify(b)); }
 
   // points = max(1, round(minutes / 5))
+  // The start date: checked first, then moved out of the way so the sums below can use any week.
+  (function () {
+    var tick = { v: true, by: "me", pts: 7, owner: "me" };
+    var ov = { "20261214|walk|3": { done: tick }, "20261221|walk|0": { done: tick } };
+    var week = function (mon) { return [0, 1, 2, 3, 4, 5, 6].map(function (d) { return { instanceID: Logic.stamp(mon) + "|walk|" + d, dayIndex: d, core: true }; }); };
+    var mine = function () { return "me"; }, yes = function () { return true; }, no = function () { return false; };
+    eq("start: the game begins on a Monday", Logic.dayIndexOf(Logic.dateFromStamp(Seed.START)), 0);
+    same("start: ticks before it score nothing", [Game.tally(ov, { prefix: "20261214" }).team, Game.tally(ov, { prefix: "20261221" }).team, Game.tally(ov, {}).me], [0, 7, 7]);
+    eq("start: no streak the day before", Game.streak("me", new Date(2026, 11, 20), week, mine, yes, 60), 0);
+    eq("start: first day done is a streak of 1", Game.streak("me", new Date(2026, 11, 21), week, mine, yes, 60), 1);
+    eq("start: first day not done yet is 0", Game.streak("me", new Date(2026, 11, 21), week, mine, no, 60), 0);
+    eq("start: the third day can reach 3", Game.streak("me", new Date(2026, 11, 23), week, mine, yes, 60), 3);
+  })();
+  Seed.START = "20000101";
   eq("points: 30 min -> 6", Game.points(30), 6);
   eq("points: 5 min -> 1", Game.points(5), 1);
   eq("points: 2 min -> 1 (minimum)", Game.points(2), 1);
