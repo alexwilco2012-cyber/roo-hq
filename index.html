@@ -75,7 +75,7 @@
             <span class="avatar" id="annaAvatar">A</span>
             <input id="annaName" type="text" autocomplete="off" placeholder="Anna" />
           </label>
-          <p class="hint">Assignments follow the person, not the phone — rename freely.</p>
+          <p class="hint">Changing a name keeps that person's chores and points.</p>
         </section>
 
         <section class="card-group">
@@ -107,7 +107,7 @@
             <input id="seasonToggle" type="checkbox" />
             <span class="switch" aria-hidden="true"></span>
           </label>
-          <p class="hint" id="seasonHint">When off, grass edging is hidden and doesn't count toward progress. Edging stays locked to Anna — Alex's grass allergy.</p>
+          <p class="hint" id="seasonHint">When off, grass edging is hidden and doesn't count toward progress. Edging is always Anna's, because of Alex's grass allergy.</p>
         </section>
 
         <section class="card-group">
@@ -117,7 +117,7 @@
             <button id="importBtn" class="btn" type="button">Import plan</button>
           </div>
           <input id="importFile" type="file" accept="application/json,.json" hidden />
-          <p class="hint">A JSON snapshot — owners and done state included. Importing merges by id, so it's safe to round-trip.</p>
+          <p class="hint">Save a copy of the plan, with who has each chore and what is done. Importing a copy adds it to the plan you have now.</p>
         </section>
 
         <section class="card-group" id="rulesGroup">
@@ -133,7 +133,7 @@
             <button id="restoreBtn" class="btn ghost" type="button">Restore removed chores</button>
             <button id="resetBtn" class="btn ghost danger" type="button">Reset this device's changes</button>
           </div>
-          <p class="hint">Life HQ · v1.1 · made for one house and one very good dog.</p>
+          <p class="hint">Life HQ · made for one house and one very good dog.</p>
         </section>
 
       </div>
@@ -202,7 +202,7 @@
           <button id="saveChoreBtn" class="btn primary" type="button">Save chore</button>
           <button id="deleteChoreBtn" class="btn ghost danger" type="button" hidden>Delete chore</button>
         </div>
-        <p class="hint">Changes sync to both phones. You can edit or remove any chore — built-in ones too.</p>
+        <p class="hint">Changes show on both phones. You can edit or remove any chore.</p>
       </div>
     </div>
   </div>

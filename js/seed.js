@@ -157,7 +157,7 @@ window.RooHQ = window.RooHQ || {};
   ];
 
   var RULES = {
-    grassAllergy: "Edging and grass cutting are locked to Anna — Alex's grass allergy.",
+    grassAllergy: "Edging and grass cutting are always Anna's, because of Alex's grass allergy.",
     foodAndDishes: "Kitchen, dishes and cooking default to Alex. Anna takes most of the cleaning.",
     sharing: "Every chore is a one-tap swap, so trade freely week to week.",
     mealPrep: "Sunday.",
@@ -222,6 +222,6 @@ window.RooHQ = window.RooHQ || {};
     POINTS_PER_LEVEL: 250,
     START: "20261221",   // the Monday points and streaks begin; ticks before it are kept but score nothing
     DOG: { name: "Roo", type: "Golden Retriever", pronouns: "she/her" },
-    GYM: { note: "Anna: Tuesday and Thursday evenings plus one flexible session. Saturday is a joint workout. Alex's own sessions are in Alex HQ." }
+    GYM: { note: "Anna: Tuesday and Thursday evenings plus one flexible session. Saturday is a joint workout." }
   };
 })(window.RooHQ);

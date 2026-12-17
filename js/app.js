@@ -625,7 +625,7 @@ window.RooHQ = window.RooHQ || {};
     els.importBtn.addEventListener("click", function () { els.importFile.click(); });
     els.importFile.addEventListener("change", importPlan);
     els.resetBtn.addEventListener("click", function () {
-      if (confirm("Reset this device's swaps, completions and settings? (This also updates the shared plan if connected.)")) {
+      if (confirm("Clear this phone's swaps, ticks and settings? If it is connected, the shared plan changes too.")) {
         Store.reset();
         toast("Reset done.");
       }
@@ -673,14 +673,14 @@ window.RooHQ = window.RooHQ || {};
     els.disconnectBtn.hidden = !connected && Sync.status() !== "connecting";
     els.connectBtn.textContent = connected ? "Reconnect" : "Connect";
     if (!Sync.isConfigured()) {
-      els.firebaseHint.textContent = "Live sync needs a free Firebase project. Paste your config into js/firebase-config.js — see the README. Until then the app works fully on this device.";
-      setSyncStatus("Not configured — running locally.", "");
+      els.firebaseHint.textContent = "Sharing between phones is not set up. Everything stays on this phone.";
+      setSyncStatus("On this phone only.", "");
     } else {
-      els.firebaseHint.textContent = "Both phones must use the same household code. Keep it private — anyone with the code and your Firebase URL can see the plan.";
+      els.firebaseHint.textContent = "Keep the code private. Anyone who has it could see the plan.";
       var s = Sync.status();
-      if (s === "connected") setSyncStatus("Connected — syncing live with the shared plan.", "ok");
+      if (s === "connected") setSyncStatus("Connected. Both phones share one live plan.", "ok");
       else if (s === "connecting") setSyncStatus("Connecting…", "");
-      else if (s === "error") setSyncStatus("Couldn't connect. Check the config and your connection.", "err");
+      else if (s === "error") setSyncStatus("Couldn't connect. Check your internet connection.", "err");
       else setSyncStatus("Ready. Enter a household code and Connect.", "");
     }
   }
@@ -1079,7 +1079,7 @@ window.RooHQ = window.RooHQ || {};
 
   function deleteChore() {
     if (!editingKey) return;
-    if (!confirm("Remove this chore from the plan? (Built-in chores can be brought back from Settings → Restore removed chores.)")) return;
+    if (!confirm("Remove this chore from the plan? Chores that came with the app can be restored in Settings.")) return;
     if (isCustomKey(editingKey)) Store.deleteCustomTemplate(editingKey);
     else Store.removeTemplate(editingKey);    // remove a built-in chore (synced)
     closeChoreForm();
