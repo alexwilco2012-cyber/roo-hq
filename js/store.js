@@ -1,5 +1,5 @@
 /*
- * store.js — Roo HQ
+ * store.js — Life HQ
  * Local-first state. The base plan is generated from the seed on each device; we persist only
  * the *diffs*: per-chore overrides (who's it / done) keyed by a deterministic instance id, plus
  * a few settings and Anna's office days. Every field carries a timestamp so two phones merge
@@ -10,6 +10,7 @@ window.RooHQ = window.RooHQ || {};
 (function (RooHQ) {
   "use strict";
 
+  // The app was called Roo HQ until 17 December 2026. The "roohq" storage keys stay, or phones would lose their plan.
   var LS_KEY = "roohq.doc.v1";
   var PHONE_KEY = "roohq.phoneOwner";   // local only, never synced: whose phone this is
 
@@ -362,7 +363,7 @@ window.RooHQ = window.RooHQ || {};
   // --- backup / reset ----------------------------------------------------
 
   function exportJSON() {
-    return JSON.stringify({ app: "Roo HQ", exportedAt: new Date().toISOString(), doc: doc }, null, 2);
+    return JSON.stringify({ app: "Life HQ", exportedAt: new Date().toISOString(), doc: doc }, null, 2);
   }
 
   function importJSON(text) {

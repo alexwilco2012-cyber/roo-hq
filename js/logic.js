@@ -1,5 +1,5 @@
 /*
- * logic.js — Roo HQ
+ * logic.js — Life HQ
  * Pure week maths, generation, swap rules and progress — a faithful port of the iOS domain
  * layer so the two apps behave identically. Uses the device's LOCAL week (both phones are in
  * the same household / time zone, so instance ids line up for sync).
@@ -99,6 +99,34 @@ window.RooHQ = window.RooHQ || {};
     return (o && typeof o === "object") ? o : null;
   }
 
+  // "05:45" plus a number of minutes, kept within the same day.
+  function addMinutes(hhmm, n) {
+    var t = Math.min(1439, Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) + n);
+    return pad(Math.floor(t / 60)) + ":" + pad(t % 60);
+  }
+
+  // Whether Roo has been fed, from one day's chores: [{ meal, done, by, at, due, late }], in meal order.
+  //  The meal is the last 5 minutes of its card, so a 35-minute "walk, then breakfast" card from 05:45 is
+  //  due at 06:15. It counts as late half an hour after that.
+  //  doneInfo(instanceID) -> { done, by, at }; nowHHMM is the time now, e.g. "18:05".
+  //  Always one entry per meal: fed if any of its cards is ticked, `missing` if it has no card that day
+  //  (someone moved or removed it in the app), so a meal never drops out of sight.
+  function mealStatus(dayChores, doneInfo, nowHHMM) {
+    return ["breakfast", "dinner"].map(function (meal) {
+      var out = { meal: meal, done: false, by: null, at: null, due: null, late: false, missing: true };
+      dayChores.forEach(function (c) {
+        if (c.meal !== meal) return;
+        out.missing = false;
+        var d = doneInfo(c.instanceID) || {}, t = validTime(c.time);
+        if (d.done && !out.done) { out.done = true; out.by = d.by || null; out.at = d.at || null; }
+        var due = t ? addMinutes(t, Math.max(0, minutesOf(c) - 5)) : null;
+        if (due && (!out.due || due < out.due)) out.due = due;
+      });
+      out.late = !out.done && !!out.due && nowHHMM >= addMinutes(out.due, 30);
+      return out;
+    });
+  }
+
   // Order within a week: by day, then timed chores first (by time), then time of day, then title.
   function ordering(a, b) {
     if (a.dayIndex !== b.dayIndex) return a.dayIndex - b.dayIndex;
@@ -185,9 +213,7 @@ window.RooHQ = window.RooHQ || {};
         var date = dateForDayIndex(monday, di);
         // `startsOn` (yyyymmdd) holds a chore back until that date.
         if (tpl.startsOn && stamp(date) < String(tpl.startsOn)) return;
-        // `skipDates` (a list of yyyymmdd) leaves a chore out on single dates, such as Christmas Day.
-        if (Array.isArray(tpl.skipDates) && tpl.skipDates.indexOf(stamp(date)) >= 0) return;
-        // `byDay` gives one weekday its own time (Alex's gym is at 12:30 on Fridays). It is still the
+        // `byDay` gives one weekday its own time. It is still the
         // same chore with the same instance ids, so ticks and swaps saved for that day keep applying.
         // Editing the chore's time in the app changes the general time; the per-day time stays.
         var own = dayOverride(tpl, di);
@@ -195,6 +221,7 @@ window.RooHQ = window.RooHQ || {};
           templateKey: tpl.key,
           title: tpl.binColour ? binTitle(date) : tpl.title,
           category: tpl.category,
+          meal: tpl.meal || null,   // 'breakfast' or 'dinner' on the cards that feed Roo
           timeOfDay: (own && own.timeOfDay) || tpl.timeOfDay || "anytime",
           time: (own && validTime(own.time)) || validTime(tpl.time),
           minutes: minutesOf(tpl),
@@ -283,6 +310,7 @@ window.RooHQ = window.RooHQ || {};
     validTime: validTime,
     validDays: validDays,
     ordering: ordering,
+    mealStatus: mealStatus,
     binFor: binFor,
     binTitle: binTitle,
     occurrenceDays: occurrenceDays,

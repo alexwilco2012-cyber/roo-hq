@@ -1,5 +1,5 @@
 /*
- * tests.js — Roo HQ
+ * tests.js — Life HQ
  * Runs in the browser (open tests.html). Two groups:
  *   1) Logic — week generation, owners, the locked mow, "alternate" resolution, seasonal hide.
  *   2) Sync  — a TWO-DEVICE SIMULATION of the merge engine: two phones + a shared "cloud",
@@ -362,28 +362,10 @@
   (function () {
     var tpls = [{ key: "t-start", title: "S", category: "gym", cadence: "daily", days: [0, 2, 4], defaultAssignee: "me", startsOn: "20240103" }];
     same("startsOn: nothing before the start date", genKeys(monday, tpls).map(function (c) { return c.dayIndex; }), [2, 4]);
-    // Alex's home gym: one chore. Monday and Wednesday at 17:45, Friday at 12:30.
-    function alexGym(mon) { return Logic.generateWeek(mon).filter(function (c) { return c.templateKey === "gym-alex-home"; }); }
-    var gym16 = alexGym(new Date(2026, 10, 16));
-    eq("Alex's home gym: not before 16 Nov 2026", alexGym(new Date(2026, 10, 9)).length, 0);
-    same("Alex's home gym: Mon and Wed at 17:45, Fri at 12:30, from 16 Nov",
-      gym16.map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@17:45", "2@17:45", "4@12:30"]);
-    same("Alex's home gym: card ids are unchanged, so ticks and swaps already saved still apply",
-      gym16.map(function (c) { return c.instanceID; }), ["20261116|gym-alex-home|0", "20261116|gym-alex-home|2", "20261116|gym-alex-home|4"]);
-    assert("Alex's home gym: every session is Alex's, 30 minutes, bonus",
-      gym16.length === 3 && gym16.every(function (c) { return c.assignee === "me" && c.minutes === 30 && !c.core; }));
-    same("Alex's home gym: same sessions the week after",
-      alexGym(new Date(2026, 10, 23)).map(function (c) { return c.dayIndex + "@" + c.time; }), ["0@17:45", "2@17:45", "4@12:30"]);
-    same("Alex's home gym: no card on Christmas Day or New Year's Day, and Friday is back on 8 January",
-      [21, 28, 35].map(function (d) { return alexGym(new Date(2026, 11, d)).map(function (c) { return c.dayIndex; }).join(""); }), ["02", "02", "024"]);
-    var gymMon = Logic.generateWeek(new Date(2026, 11, 21)).filter(function (c) { return c.dayIndex === 0; }).map(function (c) { return c.templateKey; });
-    assert("Alex's home gym: on Monday it comes before Roo's dinner", gymMon.indexOf("gym-alex-home") >= 0 && gymMon.indexOf("gym-alex-home") < gymMon.indexOf("roo-pm-mon-wed"));
-    eq("Alex's home gym: it is the only gym chore of Alex's own in the plan",
-      Seed.TEMPLATES.filter(function (t) { return t.category === "gym" && t.defaultAssignee === "me"; }).map(function (t) { return t.key; }).join(), "gym-alex-home");
-    var friKeys = Logic.generateWeek(new Date(2026, 10, 16)).filter(function (c) { return c.dayIndex === 4; }).map(function (c) { return c.templateKey; });
-    assert("Alex's home gym: Friday session sits between the 06:45 walk and the 17:30 dinner",
-      friKeys.indexOf("roo-am-fri") >= 0 && friKeys.indexOf("roo-am-fri") < friKeys.indexOf("gym-alex-home") &&
-      friKeys.indexOf("gym-alex-home") < friKeys.indexOf("roo-dinner-fri"));
+    // Alex's own gym sessions moved to Alex HQ. Old ticks keep their points.
+    var gymDays = Logic.generateWeek(new Date(2026, 11, 21)).filter(function (c) { return c.category === "gym"; });
+    assert("gym: none of Alex's own sessions are in the shared plan", gymDays.length > 0 && gymDays.every(function (c) { return c.assignee !== "me"; }));
+    eq("gym: old ticks on Alex's home gym keep their minutes", Seed.RETIRED_MINUTES["gym-alex-home"], 30);
   })();
 
   // byDay: one weekday can have its own time. It is still the same chore with the same card ids.
@@ -407,34 +389,34 @@
       of("t-byday-untimed").map(function (c) { return c.time + " " + c.timeOfDay; }), ["12:30 morning"]);
   })();
 
-  // Alex's home gym when an in-app edit to it is already saved (templateEdits, keyed by the chore).
-  // The edit is put into the Store's in-memory doc only and taken out again; nothing is saved.
+  // Has Roo been fed: one breakfast and one dinner card a day, with who ticked it and when.
   (function () {
-    var Store = RooHQ.Store, edits = Store.getDoc().templateEdits, before = JSON.stringify(edits);
-    function gymWith(edit, show) {
-      var had = Object.prototype.hasOwnProperty.call(edits, "gym-alex-home"), prev = edits["gym-alex-home"];
-      edits["gym-alex-home"] = { v: edit, ts: 1 };
-      try {
-        return Logic.generateWeek(new Date(2026, 10, 16), [], Store.effectiveBaseTemplates())
-          .filter(function (c) { return c.templateKey === "gym-alex-home"; })
-          .map(show || function (c) { return c.dayIndex + "@" + c.time; });
-      } finally {
-        if (had) edits["gym-alex-home"] = prev; else delete edits["gym-alex-home"];
-      }
-    }
-    same("gym + saved edit: days Mon, Wed, Fri still give one Friday card at 12:30", gymWith({ days: [0, 2, 4] }), ["0@17:45", "2@17:45", "4@12:30"]);
-    same("gym + saved edit: Friday taken off the days stays off", gymWith({ days: [0, 2] }), ["0@17:45", "2@17:45"]);
-    same("gym + saved edit: a removed chore stays removed", gymWith({ deleted: true }), []);
-    same("gym + saved edit: a typed time moves Monday and Wednesday, Friday stays 12:30", gymWith({ time: "06:00" }), ["0@06:00", "2@06:00", "4@12:30"]);
-    same("gym + saved edit: a cleared time leaves Friday at 12:30", gymWith({ time: "" }), ["0@null", "2@null", "4@12:30"]);
-    same("gym + saved edit: made weekly on Friday with a typed time, Friday is still 12:30 (that time is fixed)",
-      gymWith({ cadence: "weekly", slot: 0, dayIndex: 4, days: "none", time: "07:00" }), ["4@12:30"]);
-    same("gym + saved edit: made weekly on Monday, it takes the typed time",
-      gymWith({ cadence: "weekly", slot: 0, dayIndex: 0, days: "none", time: "07:00" }), ["0@07:00"]);
-    same("gym + saved edit: title, minutes and owner apply to all three sessions",
-      gymWith({ title: "Home gym", minutes: 45, defaultAssignee: "both" }, function (c) { return c.dayIndex + ":" + c.title + ":" + c.minutes + ":" + c.assignee; }),
-      ["0:Home gym:45:both", "2:Home gym:45:both", "4:Home gym:45:both"]);
-    eq("gym + saved edit: the test leaves the saved edits as it found them", JSON.stringify(edits), before);
+    var wk = Logic.generateWeek(new Date(2026, 11, 21));
+    function on(d) { return wk.filter(function (c) { return c.dayIndex === d; }); }
+    var none = function () { return { done: false }; };
+    same("fed: every day has one breakfast and one dinner to tick",
+      [0, 1, 2, 3, 4, 5, 6].map(function (d) { return Logic.mealStatus(on(d), none, "00:00").map(function (m) { return m.meal + "@" + m.due; }).join(); }),
+      ["breakfast@06:15,dinner@18:15", "breakfast@06:15,dinner@17:30", "breakfast@06:15,dinner@18:15", "breakfast@06:15,dinner@17:30",
+       "breakfast@07:15,dinner@17:30", "breakfast@08:00,dinner@17:00", "breakfast@08:00,dinner@17:00"]);
+    var bId = "20261221|roo-am-mon-thu|0";
+    var st = Logic.mealStatus(on(0), function (id) { return id === bId ? { done: true, by: "anna", at: 5 } : { done: false }; }, "18:45");
+    same("fed: a ticked meal says who and when, and is never late", [st[0].done, st[0].by, st[0].at, st[0].late], [true, "anna", 5, false]);
+    same("fed: an unticked meal is late half an hour after it was due",
+      ["18:44", "18:45"].map(function (n) { return Logic.mealStatus(on(0), none, n)[1].late; }), [false, true]);
+    var office = Logic.applyOfficeDays(wk, new Date(2026, 11, 21), function (ymd) { return ymd === "20261222"; }, function () { return false; });
+    eq("fed: still one dinner on an office day, now Alex's",
+      office.filter(function (c) { return c.dayIndex === 1 && c.meal === "dinner"; }).map(function (c) { return c.assignee; }).join(), "me");
+    var Store = RooHQ.Store, edits = Store.getDoc().templateEdits, prev = edits["roo-dinner-fri"];
+    edits["roo-dinner-fri"] = { v: { title: "Feed her", time: "18:00" }, ts: 1 };
+    var fri = Logic.generateWeek(new Date(2026, 11, 21), [], Store.effectiveBaseTemplates()).filter(function (c) { return c.dayIndex === 4; });
+    if (prev) edits["roo-dinner-fri"] = prev; else delete edits["roo-dinner-fri"];
+    var friCard = wk.filter(function (c) { return c.templateKey === "roo-am-fri"; })[0];
+    var sat = on(5).concat([friCard]), satId = "20261221|roo-breakfast-weekend|5";
+    var moved = Logic.mealStatus(sat, function (id) { return { done: id === satId, by: "anna" }; }, "12:00");
+    same("fed: two breakfast cards on one day give one answer, fed if either is ticked", [moved.length, moved[0].done, moved[0].by, moved[0].late], [2, true, "anna", false]);
+    same("fed: a day whose breakfast card was moved away says so",
+      Logic.mealStatus(on(4).filter(function (c) { return c !== friCard; }), none, "12:00").map(function (m) { return m.meal + ":" + m.missing; }), ["breakfast:true", "dinner:false"]);
+    eq("fed: a dinner card renamed in the app still counts as dinner", Logic.mealStatus(fri, none, "00:00")[1].due, "18:00");
   })();
 
   // ids: each chore has its own key, a retired key is never reused, and no two cards in a week share an id

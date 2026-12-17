@@ -1,5 +1,5 @@
 /*
- * sync.js — Roo HQ
+ * sync.js — Life HQ
  * Live sync over Firebase Realtime Database, keyed by a shared "household code".
  *
  * Model: we never sync the whole plan — only the small diff doc (overrides, settings, office
@@ -107,7 +107,7 @@ window.RooHQ = window.RooHQ || {};
 
   function onError(err) {
     setStatus("error");
-    if (window.console) console.warn("Roo HQ sync error:", err && err.message);
+    if (window.console) console.warn("Life HQ sync error:", err && err.message);
   }
 
   function pushPatches(patches) {

@@ -1,4 +1,4 @@
-/* Roo HQ — mobile-first styles. Spec palette, light + dark. */
+/* Life HQ — mobile-first styles. Spec palette, light + dark. */
 
 :root {
   --bg: #FBF9F4;
@@ -99,7 +99,8 @@ button, input { font-family: inherit; }
 .scoreboard { cursor: pointer; border-radius: 14px; outline: none; }
 .scoreboard:focus-visible { box-shadow: 0 0 0 2px var(--me); }
 .roo-day { font-size: 0.8rem; font-weight: 650; color: var(--roo); margin: 0 0 6px; }
-.roo-day.all { color: #3BA55D; }
+.roo-day .fed { color: #3BA55D; }
+.roo-day .late { color: #C0562B; }
 .score-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .score-card {
   background: var(--card); border: 1px solid var(--faint); border-radius: 12px; padding: 7px 10px 8px;

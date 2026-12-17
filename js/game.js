@@ -1,5 +1,5 @@
 /*
- * game.js — Roo HQ
+ * game.js — Life HQ
  * The game layer as pure functions: points, credit, streaks, team target, levels, rewards and
  * balances. Nothing here reads storage; callers pass in lookups, so it is all unit-testable.
  */

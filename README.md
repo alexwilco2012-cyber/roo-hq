@@ -1,4 +1,7 @@
-# Roo HQ — web app 🐾
+# Life HQ — web app 🏡
+
+> Called Roo HQ until 17 December 2026. The folder, repository, web address, Firebase project and storage keys
+> still say `roo-hq` on purpose: changing them would cut off the phones that already use the app.
 
 **▶ Live: https://alexwilco2012-cyber.github.io/roo-hq/** (hosted free on GitHub Pages)
 
@@ -52,7 +55,8 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   points on personal rewards (with a confirm step), see what's been redeemed and mark rewards as given.
   The other phone gets a note, e.g. "Alex redeemed: Pick the film". Rewards can be renamed, re-priced,
   removed or added, and all of it syncs.
-- **Roo's day**: a line at the top showing how many of today's walks and meals are done.
+- **Has Roo been fed?** A line at the top shows today's breakfast and dinner: who ticked it and when, or that it
+  isn't ticked yet. It is the same on both phones.
 
 ## The routine
 
@@ -69,14 +73,11 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   orange (plastic and cans), starting with black on 16 November 2026. The Sunday 19:00 chore names the
   right bin.
 - **Sunday 17:30 week check-in** (both): Anna's office days, tell Anna's mum, meals.
-- **Alex's gym**: home gym Monday and Wednesday at 17:45, and Friday at 12:30 (at lunch). Christmas Day and New Year's Day
-  are left out (`skipDates` in `js/seed.js`).
+- **Gym**: Anna's sessions and the joint Saturday one. Alex's own sessions are in Alex HQ.
 - Chores can have a clock time (shown on the card and used for order) and a set of weekdays, so one
   chore can run Monday to Thursday only.
-- A built-in chore can have a fixed time on a weekday (`byDay` in `js/seed.js`). Alex's gym uses it:
-  Friday is always 12:30. It stays one chore, so its cards keep their ids and saved ticks still apply.
-  The time in the edit form is for the other days, and the form says so. To change the Friday time,
-  change `byDay` in `js/seed.js`, or take Friday off the chore in the app and add a separate Friday chore.
+- A built-in chore can have a different time on one weekday (`byDay` in `js/seed.js`). It stays one chore, so its
+  cards keep their ids and saved ticks still apply.
 
 ---
 
@@ -100,7 +101,7 @@ Add it to your iPhone home screen for the full-screen app feel: open the site in
 
 ## Set up live sync (≈ 10 minutes, one time)
 
-> ✅ **Already done for this project.** `js/firebase-config.js` is filled in with the Roo HQ
+> ✅ **Already done for this project.** `js/firebase-config.js` is filled in with the Roo HQ (now Life HQ)
 > Firebase project and verified working (a real write/read round-trip against the database passed).
 > You can skip straight to **Pair your two phones** below. The steps here are kept for reference /
 > if you ever want to move it to a different Firebase project.
@@ -198,4 +199,4 @@ plan without sync.
   background, so changes appear on the next open. To force an immediate update, bump `CACHE` in
   `service-worker.js`.
 
-🐾 *Roo HQ — a calm weekly plan for two, and one very good dog.*
+🐾 *Life HQ — a calm weekly plan for two, and one very good dog.*

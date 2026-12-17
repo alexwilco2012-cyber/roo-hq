@@ -1,4 +1,4 @@
-# serve.ps1 — tiny static file server for Roo HQ (no Node/Python needed).
+# serve.ps1 — tiny static file server for Life HQ (no Node/Python needed).
 # Usage:  powershell -ExecutionPolicy Bypass -File serve.ps1 -Port 8123
 # Then open http://localhost:8123/ in your browser.
 param(
@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
-Write-Host "Roo HQ serving '$Root' at http://localhost:$Port/  (Ctrl+C to stop)"
+Write-Host "Life HQ serving '$Root' at http://localhost:$Port/  (Ctrl+C to stop)"
 
 $mime = @{
   ".html"="text/html; charset=utf-8"; ".css"="text/css; charset=utf-8";

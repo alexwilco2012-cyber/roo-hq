@@ -1,5 +1,5 @@
 /*
- * merge.js — Roo HQ
+ * merge.js — Life HQ
  * The sync engine, as pure functions so it can be unit-tested without Firebase.
  *
  * Every synced field is { v: value, ts: epoch-ms } (the `done` field also carries by/at).

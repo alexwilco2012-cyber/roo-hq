@@ -1,5 +1,5 @@
 /*
- * app.js — Roo HQ
+ * app.js — Life HQ
  * Rendering + interactions: the weekly view, one-tap swapping, completion, week navigation,
  * the scoreboard and rewards, settings, backup. Talks to Store (state), Game (scoring) and
  * Sync (cloud). Re-renders on any state change.
@@ -60,6 +60,8 @@ window.RooHQ = window.RooHQ || {};
     render();
     if (!Store.phoneRole()) openWhoSheet();
     window.addEventListener("resize", measureTopbar);
+    // Phones keep the app open in the background, so redraw on return: "fed" must mean fed today.
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) render(); });
     registerServiceWorker();
   }
 
@@ -201,6 +203,8 @@ window.RooHQ = window.RooHQ || {};
     lastStamp = Logic.stamp(currentMonday);
   }
 
+  function clock(d) { return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+
   function isThisWeek() {
     return Logic.stamp(currentMonday) === Logic.stamp(Logic.mondayStart(new Date()));
   }
@@ -218,16 +222,19 @@ window.RooHQ = window.RooHQ || {};
     var team = teamInfo(currentMonday);
 
     var h = "";
-    // Roo's day: today's core Roo-care (walks and meals).
-    var todayMon = Logic.mondayStart(new Date());
-    var todayIdx = Logic.dayIndexOf(new Date());
-    var roo = weekChores(todayMon).filter(function (c) {
-      return c.dayIndex === todayIdx && c.core && c.category === "dog";
-    });
-    if (roo.length) {
-      var rd = roo.filter(function (c) { return Store.isDone(c.instanceID); }).length;
-      h += '<div class="roo-day' + (rd === roo.length ? " all" : "") + '"><span aria-hidden="true">🐾</span> Roo\'s day: ' +
-           (rd === roo.length ? "all " + roo.length + " done" : rd + " of " + roo.length + " done") + "</div>";
+    // Has Roo been fed today, by whom and when? Ticks sync, so both phones show the same answer.
+    var today = new Date(), todayIdx = Logic.dayIndexOf(today);
+    var meals = Logic.mealStatus(weekChores(Logic.mondayStart(today)).filter(function (c) { return c.dayIndex === todayIdx; }),
+      Store.doneInfo, clock(today));
+    if (meals.length) {
+      h += '<div class="roo-day"><span aria-hidden="true">🐾</span> ' + meals.map(function (m) {
+        var name = m.meal === "breakfast" ? "Breakfast" : "Dinner";
+        if (m.done) {
+          return '<span class="fed">' + name + " ✓" + (m.by ? " " + esc(Store.name(m.by)) : "") + (m.at ? " " + clock(new Date(m.at)) : "") + "</span>";
+        }
+        if (m.missing) return '<span class="late">no ' + m.meal + " card today</span>";
+        return m.late ? '<span class="late">' + name + " not ticked, was due " + m.due + "</span>" : name + (m.due ? " due " + m.due : " not ticked");
+      }).join(" · ") + "</div>";
     }
 
     h += '<div class="score-cards">';
@@ -1073,7 +1080,7 @@ window.RooHQ = window.RooHQ || {};
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
     a.href = url;
-    a.download = "RooHQ-plan-" + Logic.stamp(Logic.mondayStart(new Date())) + ".json";
+    a.download = "LifeHQ-plan-" + Logic.stamp(Logic.mondayStart(new Date())) + ".json";
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     toast("Plan exported.");

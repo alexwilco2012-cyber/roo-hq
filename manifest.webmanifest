@@ -1,7 +1,7 @@
 {
-  "name": "Roo HQ",
-  "short_name": "Roo HQ",
-  "description": "A weekly chore plan for two, with Roo.",
+  "name": "Life HQ",
+  "short_name": "Life HQ",
+  "description": "The shared weekly plan for Alex, Anna and Roo.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

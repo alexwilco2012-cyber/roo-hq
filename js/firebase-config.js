@@ -1,5 +1,5 @@
 /*
- * firebase-config.js — Roo HQ
+ * firebase-config.js — Life HQ
  *
  * Live sync is ON: this is the Roo HQ Firebase project's web config.
  * Safe to commit/ship — Firebase web config is public by design; access is controlled by the
