@@ -377,7 +377,7 @@
     same("Alex's home gym: no card on Christmas Day or New Year's Day, and Friday is back on 8 January",
       [21, 28, 35].map(function (d) { return alexGym(new Date(2026, 11, d)).map(function (c) { return c.dayIndex; }).join(""); }), ["02", "02", "024"]);
     var gymMon = Logic.generateWeek(new Date(2026, 11, 21)).filter(function (c) { return c.dayIndex === 0; }).map(function (c) { return c.templateKey; });
-    assert("Alex's home gym: on Monday it comes before Roo's evening walk", gymMon.indexOf("gym-alex-home") >= 0 && gymMon.indexOf("gym-alex-home") < gymMon.indexOf("roo-pm-mon-wed"));
+    assert("Alex's home gym: on Monday it comes before Roo's dinner", gymMon.indexOf("gym-alex-home") >= 0 && gymMon.indexOf("gym-alex-home") < gymMon.indexOf("roo-pm-mon-wed"));
     eq("Alex's home gym: it is the only gym chore of Alex's own in the plan",
       Seed.TEMPLATES.filter(function (t) { return t.category === "gym" && t.defaultAssignee === "me"; }).map(function (t) { return t.key; }).join(), "gym-alex-home");
     var friKeys = Logic.generateWeek(new Date(2026, 10, 16)).filter(function (c) { return c.dayIndex === 4; }).map(function (c) { return c.templateKey; });
@@ -473,24 +473,29 @@
     function isMeal(c) { return c.category === "dog" && /breakfast|dinner/.test(c.title); }
     function who(list) { return list.map(function (c) { return c.assignee + "@" + c.time; }); }
     var ok = true;
-    for (var di = 0; di < 7; di++) { if (on(di, isWalk).length !== 2 || on(di, isMeal).length !== 2) ok = false; }
-    assert("routine: two walks and two meals every day", ok);
+    for (var di = 0; di < 7; di++) { if (on(di, isWalk).length !== 1 || on(di, isMeal).length !== 2) ok = false; }
+    assert("routine: one planned walk and two meals every day", ok);
     assert("routine: old alternate walks removed", !wk.some(function (c) { return /^walk-roo-in-the/.test(c.templateKey); }));
-    same("routine: Monday walks are Alex's at 06:00 and 18:15", who(on(0, isWalk)), ["me@06:00", "me@18:15"]);
-    same("routine: Tuesday evening card is Anna's at 17:00", who(on(1, isWalk)), ["me@06:00", "anna@17:00"]);
-    same("routine: Wednesday evening card is Alex's at 18:15", who(on(2, isWalk)), ["me@06:00", "me@18:15"]);
-    same("routine: Thursday evening card is Anna's at 17:00", who(on(3, isWalk)), ["me@06:00", "anna@17:00"]);
-    same("routine: Friday walks are Alex 06:45, Anna 18:15", who(on(4, isWalk)), ["me@06:45", "anna@18:15"]);
-    same("routine: Sunday walks are shared at 08:30 and 17:45", who(on(6, isWalk)), ["both@08:30", "both@17:45"]);
+    same("routine: the planned walk each day",
+      [0, 1, 2, 3, 4, 5, 6].map(function (d) { return who(on(d, isWalk)).join(); }),
+      ["me@05:45", "me@05:45", "me@05:45", "me@05:45", "me@06:45", "both@08:30", "both@08:30"]);
+    function isDinner(c) { return c.title === "Roo's dinner"; }
+    same("routine: Roo's dinner each day",
+      [0, 1, 2, 3, 4, 5, 6].map(function (d) { return who(on(d, isDinner)).join(); }),
+      ["me@18:15", "anna@17:30", "me@18:15", "anna@17:30", "me@17:30", "me@17:00", "me@17:00"]);
+    assert("routine: every dinner card says when an evening walk is needed",
+      wk.filter(isDinner).length === 7 && wk.filter(isDinner).every(function (c) { return /missed her big walk/.test(c.notes) && c.minutes === 5 && c.core; }));
+    same("routine: weekday dinner cards keep the ids of the old walk-and-dinner cards, so old ticks and streaks count",
+      [0, 1, 2, 3].map(function (d) { return on(d, isDinner)[0].instanceID; }),
+      ["20261116|roo-pm-mon-wed|0", "20261116|roo-pm-tue-thu|1", "20261116|roo-pm-mon-wed|2", "20261116|roo-pm-tue-thu|3"]);
     eq("routine: week check-in on Sunday 17:30", on(6, function (c) { return c.templateKey === "week-check-in"; }).map(function (c) { return c.time + c.assignee; })[0], "17:30both");
 
     // merged cards
-    // Mon-Thu: morning and evening are both walk-then-meal cards; Friday only the morning one.
-    same("merged: walk-then-meal cards per weekday (first is Alex's morning, 35 min)",
+    // Monday to Friday: the morning is one walk-then-meal card.
+    same("merged: one walk-then-meal card per weekday (Alex's morning, 35 min)",
       [0, 1, 2, 3, 4].map(function (d) { var m = on(d, isWalk).filter(isMeal); return m.length + ":" + (m[0] && m[0].assignee) + ":" + (m[0] && m[0].minutes); }),
-      ["2:me:35", "2:me:35", "2:me:35", "2:me:35", "1:me:35"]);
-    eq("merged: Monday morning card keeps the leave-at-07:00 note", on(0, isMeal)[0].notes, "Back by 06:30, then 30 minutes to get ready. Leave at 07:00.");
-    eq("merged: Friday dinner stays separate from Anna's walk", on(4, isMeal).filter(function (c) { return !isWalk(c); }).map(function (c) { return c.assignee + "@" + c.time; })[0], "me@17:30");
+      ["1:me:35", "1:me:35", "1:me:35", "1:me:35", "1:me:35"]);
+    eq("merged: Monday morning card keeps the leave-at-07:00 note", on(0, isMeal)[0].notes, "30-minute walk. Back by 06:15, then her breakfast and get ready. Leave at 07:00.");
     var kitchen = wk.filter(function (c) { return c.templateKey === "kitchen-reset"; });
     eq("merged: one kitchen reset card a day", kitchen.length, 7);
     assert("merged: kitchen reset is Alex's, core, 25 minutes", kitchen.every(function (c) { return c.assignee === "me" && c.core && c.minutes === 25; }));
@@ -502,11 +507,12 @@
     assert("merged: one 35-minute laundry card a day", laundryOk);
     var retired = ["empty-dishwasher", "load-dishwasher", "wipe-down-sink-backsplash-and-windowsill", "unload-drying-rack",
       "load-laundry", "empty-laundry", "hang-laundry", "put-away-laundry", "roo-walk-am-mon-thu", "roo-breakfast-mon-thu",
-      "roo-walk-pm-mon-thu", "roo-dinner-mon-thu", "roo-walk-am-fri", "roo-breakfast-fri", "walk-roo-in-the-morning", "walk-roo-in-the-evening"];
+      "roo-walk-pm-mon-thu", "roo-dinner-mon-thu", "roo-walk-am-fri", "roo-breakfast-fri", "walk-roo-in-the-morning", "walk-roo-in-the-evening",
+      "roo-walk-pm-fri", "roo-walk-pm-sat", "roo-walk-pm-sun"];
     assert("merged: retired keys are gone from the plan", !Seed.TEMPLATES.some(function (t) { return retired.indexOf(t.key) >= 0; }));
     assert("merged: retired keys keep their minutes for old ticks", retired.every(function (k) { return Seed.RETIRED_MINUTES[k] > 0; }));
     var rooCore = [0, 4, 5].map(function (d) { return on(d, function (c) { return c.core && c.category === "dog"; }).length; });
-    same("Roo's day counts the merged cards (Mon, Fri, Sat)", rooCore, [2, 3, 4]);
+    same("Roo's day counts the merged cards (Mon, Fri, Sat)", rooCore, [2, 2, 3]);
   })();
 
   // laundry alternates fairly: Alex has two Monday-to-Thursday days every week, which two flips weekly
@@ -538,14 +544,14 @@
   (function () {
     var mon = new Date(2026, 10, 16);
     var wk = Logic.generateWeek(mon);
-    var tueId = "20261116|roo-pm-tue-thu|1", friId = "20261116|roo-walk-pm-fri|4";
+    var tueId = "20261116|roo-pm-tue-thu|1";
     function find(list, id) { return list.filter(function (c) { return c.instanceID === id; })[0]; }
     function office(days) { return function (ymd) { return days.indexOf(ymd) >= 0; }; }
     var none = function () { return false; };
 
     var flagged = Logic.applyOfficeDays(wk, mon, office(["20261117"]), none);
     var tue = find(flagged, tueId);
-    eq("office day: Anna's Tuesday evening card moves to Alex", tue.assignee, "me");
+    eq("office day: Roo's Tuesday dinner moves from Anna to Alex", tue.assignee, "me");
     eq("office day: ...at 17:30", tue.time, "17:30");
     eq("office day: Thursday not flagged, still Anna's", find(flagged, "20261116|roo-pm-tue-thu|3").assignee, "anna");
     eq("office day: Anna's laundry (not Roo-care) unaffected",
@@ -553,9 +559,9 @@
       wk.filter(function (c) { return c.dayIndex === 1 && c.category === "laundry"; })[0].assignee);
     eq("office day: not flagged -> unchanged", find(Logic.applyOfficeDays(wk, mon, none, none), tueId).assignee, "anna");
     var swapped = Logic.applyOfficeDays(wk, mon, office(["20261117"]), function (id) { return id === tueId; });
-    eq("office day: a manual swap wins", find(swapped, tueId).assignee + "@" + find(swapped, tueId).time, "anna@17:00");
-    var fri = find(Logic.applyOfficeDays(wk, mon, office(["20261120"]), none), friId);
-    eq("office day: Friday 18:15 walk unaffected", fri.assignee + "@" + fri.time, "anna@18:15");
+    eq("office day: a manual swap wins", find(swapped, tueId).assignee + "@" + find(swapped, tueId).time, "anna@17:30");
+    var late = { category: "dog", assignee: "anna", time: "18:15" };
+    eq("office day: Roo-care from 18:00 on stays Anna's", Logic.applyOfficeDay(late, true, false).assignee, "anna");
     eq("office day: original chore not mutated", find(wk, tueId).assignee, "anna");
     var weekend = Logic.applyOfficeDays(wk, mon, office(["20261121", "20261122"]), none);
     assert("office day: a flag on Saturday or Sunday changes nothing",

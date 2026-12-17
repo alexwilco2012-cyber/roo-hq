@@ -56,14 +56,15 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
 
 ## The routine
 
-- **Roo**: two 30-minute walks and two meals a day. Monday to Thursday Alex walks her at 06:00 and gives
-  breakfast. Evenings: Alex walks her at 18:15, after the gym, then gives dinner on Monday and Wednesday; Anna does the
-  same at 17:00 on Tuesday and Thursday. Friday: Alex walks her at 06:45 and gives breakfast and dinner
-  (17:30); Anna walks her at 18:15. Weekends: a morning out together at 08:30 (an hour or more), an
-  evening walk together (17:30 Saturday, 17:45 Sunday), Anna does breakfast at 08:00 and Alex dinner at 17:00.
+- **Roo**: a morning walk and two meals a day. Monday to Thursday Alex walks her at 05:45 for 30 minutes and gives
+  breakfast. Alex gives dinner at 18:15, after the gym, on Monday and Wednesday; Anna gives it at 17:30 on Tuesday
+  and Thursday. Friday: Alex walks her at 06:45 and gives breakfast and dinner (17:30). Weekends: a morning out
+  together at 08:30 (an hour or more), Anna does breakfast at 08:00 and Alex dinner at 17:00. Her big walk is in
+  the day and has no card. There is no regular evening walk: each dinner card says to take her out if she missed
+  the big one.
 - **Kitchen reset** (Alex, daily) and **laundry** (one card a day: Monday to Thursday alternates, Alex
   has two of those days each week; Friday to Sunday is Anna's).
-- **Bonus chores** rotate week to week where that keeps the weekly time within about 5% on average while grass jobs are in season (about 7% when they are switched off).
+- **Bonus chores** rotate week to week where that keeps the weekly time within about 2% over a year, with or without the grass jobs.
 - **Bins**: collected every Monday, one colour a week: black (general waste), blue (cardboard and paper),
   orange (plastic and cans), starting with black on 16 November 2026. The Sunday 19:00 chore names the
   right bin.

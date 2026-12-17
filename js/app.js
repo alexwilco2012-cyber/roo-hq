@@ -640,7 +640,7 @@ window.RooHQ = window.RooHQ || {};
       ["🌿", r.grassAllergy],
       ["🍴", r.foodAndDishes],
       ["🔄", r.sharing],
-      ["🐾", Seed.DOG.name + " is a golden retriever (she/her). She gets two 30-minute walks and two meals a day. At the weekend it's a morning out together."],
+      ["🐾", Seed.DOG.name + " is a golden retriever (she/her). She gets a morning walk, a big walk in the day and two meals. At the weekend it's a morning out together. An evening walk is only for days she missed the big one."],
       ["🗑️", r.bins],
       ["⭐", r.points]
     ];
