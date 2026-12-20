@@ -148,11 +148,21 @@ window.RooHQ = window.RooHQ || {};
         }
       });
     }
+    // Holiday days: "YYYY-MM-DD" -> { by, at, name } while it is one, null once it is not.
+    if (remote.holidays) {
+      var lho = local.holidays || (local.holidays = {});
+      Object.keys(remote.holidays).forEach(function (day) {
+        if (mergeField(lho, day, remote.holidays[day])) {
+          var h = lho[day].v;
+          changes.push({ kind: "holiday", day: day, value: !!h, name: (h && h.name) || null, by: h && h.by });
+        }
+      });
+    }
     return changes;
   }
 
   // Map-of-fields sections pushed with the same newest-wins rule.
-  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"];
+  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"];
 
   // Fields where `local` is strictly newer than `remote` — i.e. what we should push up.
   // Returns an RTDB update map { "path/to/field": fieldObject }.

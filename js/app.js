@@ -46,6 +46,7 @@ window.RooHQ = window.RooHQ || {};
     wireRewards();
     wireShopping();
     wireOneoffForm();
+    wireHolidayForm();
     wireWhoSheet();
 
     Store.onChange(function (ev) {
@@ -82,7 +83,8 @@ window.RooHQ = window.RooHQ || {};
      "rewardsSheet", "rewardsBody", "whoSheet",
      "shoppingBtn", "shoppingCount", "shoppingSheet", "shoppingForm", "shoppingNew", "shoppingList",
      "choreKindRow", "oneoffSheet", "oneoffSheetTitle", "oneoffKindRow", "oneoffTitle", "oneoffDue", "oneoffDueClear",
-     "oneoffWho", "oneoffMinutes", "oneoffPtsHint", "oneoffNotes", "saveOneoffBtn", "deleteOneoffBtn"
+     "oneoffWho", "oneoffMinutes", "oneoffPtsHint", "oneoffNotes", "saveOneoffBtn", "deleteOneoffBtn",
+     "holidaySheet", "holidaySheetTitle", "holidayOn", "holidayName", "saveHolidayBtn"
     ].forEach(function (id) { els[id] = $(id); });
   }
 
@@ -112,10 +114,12 @@ window.RooHQ = window.RooHQ || {};
     return genCache[st];
   }
 
-  // A week's chores as they count: hidden out-of-season chores left out.
+  // A week's chores as they count: hidden out-of-season chores left out, and on a holiday only Roo's care
+  // and anything already ticked.
   function weekChores(monday) {
     var inSeason = Store.mowingInSeason();
-    return generated(monday).filter(function (c) { return !Logic.isHiddenSeasonal(c, inSeason); });
+    return Logic.applyHolidays(generated(monday).filter(function (c) { return !Logic.isHiddenSeasonal(c, inSeason); }),
+      monday, Store.isHoliday, Store.isDone);
   }
 
   // Points for an old done field without `pts`: from the chore's minutes.
@@ -143,7 +147,7 @@ window.RooHQ = window.RooHQ || {};
   function weekTally(monday) { return Game.tally(Store.getDoc().overrides, tallyOpts(Logic.stamp(monday))); }
 
   function streakOf(person) {
-    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, 60);
+    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, 60, Store.isHoliday);
   }
 
   // Points and streaks begin on Seed.START. Before that the week on screen says so instead of scoring.
@@ -205,6 +209,10 @@ window.RooHQ = window.RooHQ || {};
       oneoffDays[di] = list;
       list.forEach(function (j) { oneoffMap[j.id] = j; });
       byDay[di] = byDay[di] || [];
+    }
+    // A holiday always shows, so it can be taken off again.
+    for (var hd = 0; hd < 7; hd++) {
+      if (Store.isHoliday(Logic.isoDay(Logic.dateForDayIndex(currentMonday, hd)))) byDay[hd] = byDay[hd] || [];
     }
     var days = Object.keys(byDay).map(Number).sort(function (a, b) { return a - b; });
 
@@ -307,6 +315,7 @@ window.RooHQ = window.RooHQ || {};
     var ymd = Logic.stamp(Logic.dateForDayIndex(currentMonday, di));
     var isWorkday = di <= 4;                       // office days only exist Monday to Friday
     var officeOn = isWorkday && Store.isOfficeDay(ymd);
+    var holiday = Store.getHoliday(Logic.isoDay(Logic.dateForDayIndex(currentMonday, di)));
 
     var h = "";
     h += '<div class="day-head" id="day-' + di + '">';
@@ -317,9 +326,17 @@ window.RooHQ = window.RooHQ || {};
       h += '<button class="office-btn ' + (officeOn ? "on" : "") + '" data-act="office" data-di="' + di +
            '" aria-label="Toggle ' + esc(Store.name("anna")) + ' office day">💼</button>';
     }
+    if (els.holidaySheet) {
+      h += '<button class="office-btn holiday-btn ' + (holiday ? "on" : "") + '" data-act="holiday" data-di="' + di +
+           '" aria-label="Holiday on ' + Seed.DAY_FULL[di] + (holiday ? ", on" : "") + '">🎉</button>';
+    }
     h += '<div class="day-progress" title="Core jobs done">' + coreDone + "/" + core.length + (complete ? " ✓" : "") + "</div>";
     h += "</div>";
 
+    if (holiday) {
+      h += '<div class="office-banner holiday-banner"><span class="ico">🎉</span><span>' + (holiday.name ? "<b>" + esc(holiday.name) + "</b> · " : "") +
+           "Holiday: no house jobs. Roo's care and one-off jobs still show.</span></div>";
+    }
     if (officeOn) {
       h += '<div class="office-banner"><span class="ico">💼</span><span>' + esc(officeText(di)) + "</span></div>";
     }
@@ -516,6 +533,7 @@ window.RooHQ = window.RooHQ || {};
       if (c.kind === "oneoffAdd") return "＋ One-off job: “" + shorten(c.title || "a job") + "”";
       if (c.kind === "oneoffDone") return (c.value ? "✓ " : "○ ") + "“" + shorten(c.title || "a one-off job") + "”";
       if (c.kind === "oneoffEdit" || c.kind === "oneoffRemove") return "One-off jobs updated";
+      if (c.kind === "holiday") return (c.value ? "Holiday: " + (c.name || Logic.dayLabel(c.day)) : "No longer a holiday: " + Logic.dayLabel(c.day));
       if (c.kind === "redeemFulfilled") return (c.value ? "Reward given: " : "Reward not given yet: ") + (c.title || "");
       if (c.kind === "redeemCancel") return "Redemption cancelled: " + (c.title || "");
       return "Updated";
@@ -566,6 +584,8 @@ window.RooHQ = window.RooHQ || {};
       Store.changeOneoff(btn.getAttribute("data-id"), { who: btn.getAttribute("data-role") });
     } else if (act === "oneoff-edit") {
       openOneoffForm(btn.getAttribute("data-id"));
+    } else if (act === "holiday") {
+      openHolidayForm(Logic.isoDay(Logic.dateForDayIndex(currentMonday, +btn.getAttribute("data-di"))));
     }
   }
 
@@ -600,9 +620,10 @@ window.RooHQ = window.RooHQ || {};
 
     var after = coreStatus(chore.dayIndex);
     var isToday = isThisWeek() && chore.dayIndex === Logic.dayIndexOf(new Date());
+    var offDay = Store.isHoliday(Logic.isoDay(Logic.dateForDayIndex(currentMonday, chore.dayIndex)));
     var msgs = [];
     Game.PEOPLE.forEach(function (p) {
-      if (before[p] || !after[p]) return;
+      if (offDay || before[p] || !after[p]) return;   // a holiday has no core jobs to finish
       var who = (p === Store.phoneRole()) ? "Your" : Store.name(p) + "'s";
       var when = isToday ? "today" : Seed.DAY_FULL[chore.dayIndex];
       var m = who + " core jobs are done for " + when + ".";
@@ -1328,6 +1349,41 @@ window.RooHQ = window.RooHQ || {};
     Store.removeOneoff(editingOneoff);
     closeOneoffForm();
     toast("One-off job removed.");
+  }
+
+  // ---------- holiday days ----------
+  var editingHoliday = null;   // "YYYY-MM-DD" of the day open in the sheet
+
+  function wireHolidayForm() {
+    if (!els.holidaySheet) return;   // an older cached index.html has no holiday sheet
+    document.querySelectorAll('[data-close="holiday"]').forEach(function (b) {
+      b.addEventListener("click", closeHolidayForm);
+    });
+    els.holidayOn.addEventListener("change", function () { els.holidayName.disabled = !els.holidayOn.checked; });
+    els.saveHolidayBtn.addEventListener("click", saveHoliday);
+    els.holidayName.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); saveHoliday(); } });
+  }
+
+  function openHolidayForm(day) {
+    if (!els.holidaySheet || !Logic.validIsoDay(day)) return;
+    var h = Store.getHoliday(day), d = Logic.dateFromStamp(day.replace(/-/g, ""));
+    editingHoliday = day;
+    els.holidaySheetTitle.textContent = Seed.DAY_FULL[Logic.dayIndexOf(d)] + " " + fmtDate(d);
+    els.holidayOn.checked = true;              // the 🎉 was pressed to mark the day, or to rename or take off a holiday
+    els.holidayName.value = h && h.name ? h.name : "";
+    els.holidayName.disabled = false;
+    els.holidaySheet.hidden = false;
+  }
+
+  function closeHolidayForm() { if (els.holidaySheet) els.holidaySheet.hidden = true; editingHoliday = null; }
+
+  function saveHoliday() {
+    var day = editingHoliday, on = els.holidayOn.checked, was = day && Store.getHoliday(day);
+    if (!day) return;
+    Store.setHoliday(day, on, Store.phoneRole(), els.holidayName.value);
+    closeHolidayForm();
+    if (on && !was) toast(Logic.dayLabel(day) + " is a holiday: no house jobs.");
+    else if (!on && was) toast(Logic.dayLabel(day) + " is not a holiday any more.");
   }
 
   // ---------- backup ----------

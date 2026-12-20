@@ -834,6 +834,110 @@
     S.save();
   })();
 
+  // ============ Holiday days ============
+  // A day with no house jobs: only Roo's care, anything already ticked, and one-off jobs. Neutral for streaks,
+  // and its hidden jobs drop out of the team target. Then two phones, and a phone from before holidays.
+  (function () {
+    var S = RooHQ.Store, d = S.getDoc(), Game = RooHQ.Game, savedStart = Seed.START;
+    var saved = { holidays: d.holidays, overrides: d.overrides, oneoffs: d.oneoffs, oneoffDone: d.oneoffDone };
+    d.holidays = {}; d.overrides = {}; d.oneoffs = {}; d.oneoffDone = {};
+    Seed.START = "20261221";
+    var MON = Logic.dateFromStamp("20261221"), XMAS = "2026-12-25", FRI = 4;
+    function week() { return Logic.applyHolidays(Logic.generateWeek(MON, S.getCustomTemplates(), S.effectiveBaseTemplates()), MON, S.isHoliday, S.isDone); }
+    function friday() { return week().filter(function (c) { return c.dayIndex === FRI; }); }
+    function keys(list) { return list.map(function (c) { return c.templateKey; }).sort().join(","); }
+    var rooKeys = keys(friday().filter(function (c) { return Seed.CATEGORIES[c.category].rooCare; }));
+    var before = friday(), targetBefore = Game.teamTarget(week());
+    var houseCore = before.filter(function (c) { return c.core && !Seed.CATEGORIES[c.category].rooCare; });
+    assert("holiday: a normal Friday has house jobs and Roo's care", houseCore.length > 0 && rooKeys.split(",").length >= 2, keys(before));
+
+    // A house job ticked before the day is marked keeps its points and still shows as done.
+    var ticked = houseCore[0];
+    S.setDone(ticked.instanceID, true, "anna", { pts: Game.points(ticked.minutes), owner: "anna" });
+    var ptsBefore = Game.tally(d.overrides, { prefix: "20261221" }).anna;
+
+    eq("holiday: a made-up date is refused", S.setHoliday("2026-02-30", true, "me", "x"), false);
+    eq("holiday: a day can be marked", S.setHoliday(XMAS, true, "me", "  Christmas   Day "), true);
+    same("holiday: what is saved", [S.getHoliday(XMAS).name, S.getHoliday(XMAS).by, d.holidays[XMAS].v.name, typeof d.holidays[XMAS].ts], ["Christmas Day", "me", "Christmas Day", "number"]);
+    eq("holiday: marking it again with the same name changes nothing", S.setHoliday(XMAS, true, "anna", "Christmas Day"), false);
+    eq("holiday: other days are not holidays", S.isHoliday("2026-12-24"), false);
+
+    var on = friday();
+    eq("holiday: Roo's care still shows", keys(on.filter(function (c) { return Seed.CATEGORIES[c.category].rooCare; })), rooKeys);
+    same("holiday: the other house jobs are not shown, apart from the one already ticked",
+      on.filter(function (c) { return !Seed.CATEGORIES[c.category].rooCare; }).map(function (c) { return [c.templateKey, S.isDone(c.instanceID)]; }), [[ticked.templateKey, true]]);
+    eq("holiday: a ticked job keeps its points", Game.tally(d.overrides, { prefix: "20261221" }).anna, ptsBefore);
+    var hidden = 0;
+    houseCore.forEach(function (c) { if (c !== ticked) hidden += Game.points(c.minutes); });
+    eq("holiday: the hidden core jobs leave the team target", Game.teamTarget(week()), targetBefore - hidden);
+    eq("holiday: other days are untouched", keys(week().filter(function (c) { return c.dayIndex === 3; })),
+      keys(Logic.generateWeek(MON, S.getCustomTemplates(), S.effectiveBaseTemplates()).filter(function (c) { return c.dayIndex === 3; })));
+
+    var job = S.addOneoff({ title: "Lay the table", due: XMAS, who: "both", minutes: 15 }, "me");
+    same("holiday: one-off jobs for the day still show", Logic.oneoffsOn(S.getOneoffs(), XMAS, "2026-12-21").map(function (j) { return j.title; }), ["Lay the table"]);
+    S.removeOneoff(job);
+
+    eq("holiday: the name can be changed", S.setHoliday(XMAS, true, "anna", "Christmas"), true);
+    same("holiday: a new name keeps who marked it", [S.getHoliday(XMAS).name, S.getHoliday(XMAS).by], ["Christmas", "me"]);
+    eq("holiday: it can be taken off", S.setHoliday(XMAS, false), true);
+    same("holiday: taking it off leaves a mark so it syncs", [S.isHoliday(XMAS), d.holidays[XMAS].v, typeof d.holidays[XMAS].ts], [false, null, "number"]);
+    eq("holiday: taking it off brings the jobs back", keys(friday()), keys(before));
+    eq("holiday: and the team target", Game.teamTarget(week()), targetBefore);
+    eq("holiday: taking off a day that is not one changes nothing", S.setHoliday(XMAS, false), false);
+    d.holidays.odd = { v: "x", ts: 1 }; d.holidays["2026-12-26"] = { v: { name: 7, by: "roo" }, ts: 1 };
+    same("holiday: odd saved values do not break it", [S.isHoliday("odd"), S.getHoliday("2026-12-26").name, S.getHoliday("2026-12-26").by], [false, "7", null]);
+
+    // Streaks: each day Alex has one core chore. Sat 19 and Mon 21 done, Sun 20 a holiday with nothing done.
+    var tw = function (mon) { return [0, 1, 2, 3, 4, 5, 6].map(function (i) { return { instanceID: Logic.stamp(mon) + "|core|" + i, dayIndex: i, core: true, assignee: "me" }; }); };
+    var done = {}, isDone = function (id) { return !!done[id]; }, asg = function (c) { return c.assignee; };
+    var hol = {}, isHol = function (day) { return !!hol[day]; };
+    Seed.START = "20261214";
+    done["20261214|core|5"] = true; done["20261221|core|0"] = true;
+    var tue = new Date(2026, 11, 22);
+    eq("streak: without the holiday, the missed Sunday breaks it", Game.streak("me", tue, tw, asg, isDone, 60, isHol), 1);
+    hol["2026-12-20"] = true;
+    eq("streak: a holiday does not break it, and does not add to it", Game.streak("me", tue, tw, asg, isDone, 60, isHol), 2);
+    done["20261214|core|6"] = true;
+    eq("streak: a holiday with its jobs done still does not add to it", Game.streak("me", tue, tw, asg, isDone, 60, isHol), 2);
+    hol["2026-12-22"] = true; done["20261221|core|1"] = true;
+    eq("streak: today as a holiday adds nothing, even when done", Game.streak("me", tue, tw, asg, isDone, 60, isHol), 2);
+    eq("streak: older callers without holidays work as before", Game.streak("me", tue, tw, asg, isDone, 60), 4);
+
+    d.holidays = saved.holidays; d.overrides = saved.overrides; d.oneoffs = saved.oneoffs; d.oneoffDone = saved.oneoffDone;
+    Seed.START = savedStart;
+    S.save();
+
+    // ---- two phones ----
+    function onPhone(doc, fn) { var h = d.holidays; d.holidays = doc.holidays || (doc.holidays = {}); try { fn(); } finally { d.holidays = h; } }
+    var a = makeDoc(), b2 = makeDoc(), cloud = {};
+    onPhone(a, function () { S.setHoliday(XMAS, true, "me", "Christmas Day"); });
+    converge(a, b2, cloud);
+    same("sync: a holiday marked on one phone reaches the other", [b2.holidays[XMAS].v.name, cloud.holidays[XMAS].v.by], ["Christmas Day", "me"]);
+    onPhone(b2, function () { S.setHoliday(XMAS, false); }); converge(a, b2, cloud);
+    same("sync: taking it off on the other phone reaches the first", [a.holidays[XMAS].v, cloud.holidays[XMAS].v], [null, null]);
+    var news = Merge.mergeDocInto(makeDoc(), { holidays: { "2026-12-24": { v: { by: "anna", at: 1, name: "Christmas Eve" }, ts: 2 } } });
+    same("sync: the other phone hears about it", news.map(function (c) { return [c.kind, c.day, c.value, c.name, c.by].join(); }), ["holiday,2026-12-24,true,Christmas Eve,anna"]);
+    same("new phone: it sends only the day it changed, never the whole section",
+      Object.keys((function () { onPhone(a, function () { S.setHoliday("2026-12-31", true, "me"); }); return Merge.newerFields(a, cloud); })()), ["holidays/2026-12-31"]);
+
+    // A phone from before holidays keeps only the sections it knows and sends only those.
+    function oldPhone(doc) {
+      var kept = {};
+      ["settings", "overrides", "officeDays", "customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"].forEach(function (k) { if (doc[k]) kept[k] = doc[k]; });
+      return kept;
+    }
+    syncRound(a, cloud);
+    var cut = Merge.FIELD_SECTIONS.splice(Merge.FIELD_SECTIONS.indexOf("holidays"), 1), old = oldPhone(makeDoc());
+    try {
+      old.overrides["20261221|kitchen-reset|4"] = { done: { v: true, by: "anna", at: 30, ts: 30 } };
+      Merge.mergeDocInto(old, oldPhone(cloud)); applyUpdate(cloud, Merge.newerFields(old, oldPhone(cloud)));
+    } finally { Array.prototype.push.apply(Merge.FIELD_SECTIONS, cut); }
+    same("old phone: it never removes or changes a holiday", [cloud.holidays["2026-12-31"].v && cloud.holidays["2026-12-31"].v.by, old.holidays, cloud.overrides["20261221|kitchen-reset|4"].done.by], ["me", undefined, "anna"]);
+    var n = S.normalize({ settings: {}, holidays: { "2026-12-25": { v: { by: "me", at: 1, name: null }, ts: 1 } } });
+    same("normalize: keeps holidays, and an old copy gains an empty section", [n.holidays["2026-12-25"].v.by, Object.keys(S.normalize({}).holidays).length], ["me", 0]);
+    S.save();
+  })();
+
   // ============ Edit chore form ============
   // Runs index.html, store.js and app.js on a separate page with storage of its own and no sync, so the plan
   // saved on this device is never read or changed. Browsers only allow this through a server, not from a file.
@@ -948,6 +1052,35 @@
     same("form: Repeats goes back to the chore form, keeping the words", [$p("oneoffSheet").hidden, $p("choreSheet").hidden, $p("choreTitle").value, $p("choreKindRow").hidden], [true, false, "Wash the skirting boards", false]);
     app.edit("kitchen-reset");
     eq("form: editing a chore has no Just once choice", $p("choreKindRow").hidden, true);
+
+    // A holiday, marked and taken off from the day's 🎉 button.
+    app = openApp(); P = app.page; S2 = app.S;
+    var di = Logic.dayIndexOf(new Date()), dayIso = Logic.isoDay(new Date());
+    function cardsToday() {
+      var head = $p("day-" + di), out = [], el = head.nextElementSibling;
+      while (el && !el.classList.contains("day-head")) { [].forEach.call(el.querySelectorAll(".chore"), function (c) { out.push(c); }); if (el.classList.contains("chore")) out.push(el); el = el.nextElementSibling; }
+      return out;
+    }
+    var all = cardsToday().length;
+    P.querySelector('#day-' + di + ' [data-act="holiday"]').click();
+    same("form: the holiday sheet opens on that day, ready to mark it", [$p("holidaySheet").hidden, $p("holidayOn").checked, $p("holidayName").disabled, $p("holidaySheetTitle").textContent],
+      [false, true, false, Seed.DAY_FULL[di] + " " + new Date().getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][new Date().getMonth()]]);
+    $p("holidayOn").checked = false;
+    $p("holidayOn").dispatchEvent(new Event("change"));
+    eq("form: switched off, there is no name to give", $p("holidayName").disabled, true);
+    $p("holidayOn").checked = true;
+    $p("holidayOn").dispatchEvent(new Event("change"));
+    $p("holidayName").value = "Boxing Day";
+    $p("saveHolidayBtn").click();
+    var banner = P.querySelector(".holiday-banner");
+    same("form: saving marks the day, with its name", [$p("holidaySheet").hidden, S2.getHoliday(dayIso) && S2.getHoliday(dayIso).name, !!banner && /Boxing Day/.test(banner.textContent) && /no house jobs/.test(banner.textContent)],
+      [true, "Boxing Day", true]);
+    assert("form: on a holiday only Roo's cards are left", cardsToday().length < all && cardsToday().every(function (c) { return c.classList.contains("roo"); }), cardsToday().length + " of " + all);
+    P.querySelector('#day-' + di + ' [data-act="holiday"]').click();
+    same("form: it opens again as saved", [$p("holidayOn").checked, $p("holidayName").value], [true, "Boxing Day"]);
+    $p("holidayOn").checked = false;
+    $p("saveHolidayBtn").click();
+    same("form: taking it off brings the jobs back", [S2.isHoliday(dayIso), !!P.querySelector(".holiday-banner"), cardsToday().length], [false, false, all]);
   })();
 
   // ---- report ----

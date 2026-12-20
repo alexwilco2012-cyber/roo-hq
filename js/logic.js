@@ -338,6 +338,26 @@ window.RooHQ = window.RooHQ || {};
     return out;
   }
 
+  // ---- holiday days ----
+  // On a holiday the house jobs are left out. A day keeps only Roo's care and any job already ticked, so no
+  // points vanish. One-off jobs are not chores, so they still show.
+
+  function holidayKeeps(chore, isDone) {
+    var cat = Seed.CATEGORIES[chore.category];
+    return !!(cat && cat.rooCare) || !!chore.meal || !!isDone(chore.instanceID);
+  }
+
+  // The same rule over a generated week.
+  //  isHoliday("YYYY-MM-DD") -> bool; isDone(instanceID) -> bool
+  function applyHolidays(chores, monday, isHoliday, isDone) {
+    var off = {}, any = false;
+    for (var di = 0; di < 7; di++) {
+      if (isHoliday(isoDay(dateForDayIndex(monday, di)))) { off[di] = true; any = true; }
+    }
+    if (!any) return chores;
+    return chores.filter(function (c) { return !off[c.dayIndex] || holidayKeeps(c, isDone); });
+  }
+
   RooHQ.Logic = {
     dayIndexOf: dayIndexOf,
     mondayStart: mondayStart,
@@ -369,6 +389,8 @@ window.RooHQ = window.RooHQ || {};
     isoDay: isoDay,
     validIsoDay: validIsoDay,
     dayLabel: dayLabel,
-    oneoffsOn: oneoffsOn
+    oneoffsOn: oneoffsOn,
+    holidayKeeps: holidayKeeps,
+    applyHolidays: applyHolidays
   };
 })(window.RooHQ);

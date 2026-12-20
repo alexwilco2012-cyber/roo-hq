@@ -99,9 +99,11 @@ window.RooHQ = window.RooHQ || {};
   // Consecutive kept days for `person`, ending today and going back no further than Seed.START. Today adds one once complete but does
   // not break the run while incomplete. Walks back from yesterday, at most `maxDays` days.
   //  weekFn(monday) -> that week's chores (already without hidden seasonal chores)
-  function streak(person, today, weekFn, assigneeOf, isDone, maxDays) {
+  //  isHoliday("YYYY-MM-DD") -> bool, optional: a holiday neither breaks the run nor adds to it
+  function streak(person, today, weekFn, assigneeOf, isDone, maxDays, isHoliday) {
     if (maxDays == null) maxDays = 60;
     if (!started(Logic.stamp(today))) return 0;
+    function off(d) { return !!(isHoliday && isHoliday(Logic.isoDay(d))); }
     var cache = {};
     function choresOn(date) {
       var mon = Logic.mondayStart(date);
@@ -110,10 +112,11 @@ window.RooHQ = window.RooHQ || {};
       var di = Logic.dayIndexOf(date);
       return cache[st].filter(function (c) { return c.dayIndex === di; });
     }
-    var n = dayKept(choresOn(today), person, assigneeOf, isDone) ? 1 : 0;
+    var n = !off(today) && dayKept(choresOn(today), person, assigneeOf, isDone) ? 1 : 0;
     for (var i = 1; i <= maxDays; i++) {
       var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       if (!started(Logic.stamp(d))) break;
+      if (off(d)) continue;
       if (!dayKept(choresOn(d), person, assigneeOf, isDone)) break;
       n++;
     }

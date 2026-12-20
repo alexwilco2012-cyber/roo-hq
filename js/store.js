@@ -33,7 +33,8 @@ window.RooHQ = window.RooHQ || {};
       shopping: {},         // id -> { v: { text, at, by } | null (removed), ts }
       bought: {},           // the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
       oneoffs: {},          // id -> { v: { title, due: "YYYY-MM-DD" | null, who, minutes, notes, at, by } | null (removed), ts }
-      oneoffDone: {}        // the same id -> { v: { by, at, pts, owner, day: "YYYY-MM-DD" } | null (not done), ts }
+      oneoffDone: {},       // the same id -> { v: { by, at, pts, owner, day: "YYYY-MM-DD" } | null (not done), ts }
+      holidays: {}          // "YYYY-MM-DD" -> { v: { by, at, name } | null (not a holiday), ts }
     };
   }
 
@@ -64,7 +65,7 @@ window.RooHQ = window.RooHQ || {};
     if (d.officeDays && typeof d.officeDays === "object") base.officeDays = d.officeDays;
     if (d.customTemplates && typeof d.customTemplates === "object") base.customTemplates = d.customTemplates;
     if (d.templateEdits && typeof d.templateEdits === "object") base.templateEdits = d.templateEdits;
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"].forEach(function (k) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"].forEach(function (k) {
       if (d[k] && typeof d[k] === "object") base[k] = d[k];
     });
     return base;
@@ -527,6 +528,37 @@ window.RooHQ = window.RooHQ || {};
     return true;
   }
 
+  // --- holiday days (synced) ---------------------------------------------
+  // A day with no house jobs: only Roo's care and one-off jobs show. Either phone can mark one, with a short name.
+
+  var HOLIDAY_NAME_MAX = 40;
+
+  // { day, name, by, at } when "YYYY-MM-DD" is a holiday, otherwise null.
+  function getHoliday(day) {
+    var f = doc.holidays[day], v = f && f.v;
+    if (!v || typeof v !== "object" || !RooHQ.Logic.validIsoDay(day)) return null;
+    return { day: day, name: cleanWords(v.name, HOLIDAY_NAME_MAX) || null, by: v.by === "me" || v.by === "anna" ? v.by : null, at: Number(v.at) || 0 };
+  }
+  function isHoliday(day) { return !!getHoliday(day); }
+
+  // Marks a day as a holiday, or takes the mark off. With `on`, a new `name` replaces the old one (empty for none).
+  // Returns false when the date is not real or nothing would change.
+  function setHoliday(day, on, by, name) {
+    day = RooHQ.Logic.validIsoDay(day);
+    if (!day) return false;
+    var was = getHoliday(day), change = {};
+    if (!on) {
+      if (!was) return false;
+      change[day] = null;                        // tombstone, so taking it off syncs
+    } else {
+      var clean = cleanWords(name, HOLIDAY_NAME_MAX) || null;
+      if (was && was.name === clean) return false;
+      change[day] = { by: was ? was.by : (by || null), at: was ? was.at : now(), name: clean };
+    }
+    writeFields(change, "holidays");
+    return true;
+  }
+
   // --- merge (remote) ----------------------------------------------------
 
   // Merge an incoming remote doc (delegates to the pure Merge engine).
@@ -582,7 +614,7 @@ window.RooHQ = window.RooHQ || {};
     Object.keys(doc.templateEdits).forEach(function (key) {
       patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
     });
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"].forEach(function (section) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"].forEach(function (section) {
       Object.keys(doc[section] || {}).forEach(function (key) {
         patches.push({ path: section + "/" + key, value: doc[section][key] });
       });
@@ -646,6 +678,9 @@ window.RooHQ = window.RooHQ || {};
     addOneoff: addOneoff,
     changeOneoff: changeOneoff,
     removeOneoff: removeOneoff,
-    setOneoffDone: setOneoffDone
+    setOneoffDone: setOneoffDone,
+    getHoliday: getHoliday,
+    isHoliday: isHoliday,
+    setHoliday: setHoliday
   };
 })(window.RooHQ);

@@ -164,6 +164,10 @@ button, input { font-family: inherit; }
   font-size: 0.82rem; color: var(--text);
 }
 .office-banner .ico { color: var(--anna); }
+.holiday-btn.on { background: color-mix(in srgb, var(--roo) 20%, transparent); }
+.holiday-banner { background: color-mix(in srgb, var(--roo) 14%, transparent); }
+@media (max-width: 340px) { .office-btn { width: 30px; } }
+.form-row input:disabled { opacity: 0.5; }
 
 .section-label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 2px 0 8px; }
 .none { color: var(--muted); font-size: 0.85rem; margin: 0 0 12px; }

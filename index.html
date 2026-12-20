@@ -260,6 +260,34 @@
     </div>
   </div>
 
+  <!-- Holiday day sheet -->
+  <div id="holidaySheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close="holiday"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Holiday">
+      <div class="sheet-head">
+        <h2 id="holidaySheetTitle">Holiday</h2>
+        <button class="text-btn" type="button" data-close="holiday">Cancel</button>
+      </div>
+      <div class="sheet-body">
+        <section class="card-group">
+          <label class="toggle form-toggle">
+            <span>Holiday <small class="hint">no house jobs that day</small></span>
+            <input id="holidayOn" type="checkbox" />
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <label class="form-row">
+            <span>Name (optional)</span>
+            <input id="holidayName" type="text" autocomplete="off" maxlength="40" placeholder="e.g. Christmas Day" />
+          </label>
+        </section>
+        <div class="row-btns">
+          <button id="saveHolidayBtn" class="btn primary" type="button">Save</button>
+        </div>
+        <p class="hint">Shows on both phones. Roo's care and one-off jobs still show, and jobs already ticked keep their points. The day does not count for or against a streak.</p>
+      </div>
+    </div>
+  </div>
+
   <!-- Shopping list sheet -->
   <div id="shoppingSheet" class="sheet" hidden>
     <div class="sheet-backdrop" data-close="shopping"></div>

@@ -70,6 +70,10 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   count in the week it was done, but one-off jobs are never core jobs: they don't change streaks or the team target.
   Tap ✏️ to change or remove one. The words and the tick are kept apart, like the shopping list, so one phone can tick
   a job while the other changes it.
+- **Holiday days** (🎉 on a day): mark a day as a holiday, with a short name if you like ("Christmas Day"). That day shows
+  no house jobs, only Roo's care and any one-off jobs. A job already ticked that day keeps its points and still shows.
+  A holiday doesn't count for or against a streak, and the jobs it hides drop out of that week's team target. Either
+  phone can mark it or take it off, and older copies of the app leave it alone.
 
 ## The routine
 
