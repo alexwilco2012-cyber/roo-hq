@@ -150,6 +150,10 @@
         <button class="text-btn" type="button" data-close="chore">Cancel</button>
       </div>
       <div class="sheet-body">
+        <div class="owner-picker kind-picker" id="choreKindRow" role="group" aria-label="How often">
+          <button class="seg sel" type="button" style="--c:var(--both)" aria-pressed="true">Repeats</button>
+          <button class="seg" type="button" style="--c:var(--both)" data-kind="once">Just once</button>
+        </div>
         <section class="card-group">
           <label class="form-row">
             <span>What needs doing?</span>
@@ -204,6 +208,54 @@
           <button id="deleteChoreBtn" class="btn ghost danger" type="button" hidden>Delete chore</button>
         </div>
         <p class="hint">Changes show on both phones. You can edit or remove any chore.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / edit one-off job sheet -->
+  <div id="oneoffSheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close="oneoff"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="One-off job">
+      <div class="sheet-head">
+        <h2 id="oneoffSheetTitle">New one-off job</h2>
+        <button class="text-btn" type="button" data-close="oneoff">Cancel</button>
+      </div>
+      <div class="sheet-body">
+        <div class="owner-picker kind-picker" id="oneoffKindRow" role="group" aria-label="How often">
+          <button class="seg" type="button" style="--c:var(--both)" data-kind="repeat">Repeats</button>
+          <button class="seg sel" type="button" style="--c:var(--both)" aria-pressed="true">Just once</button>
+        </div>
+        <section class="card-group">
+          <label class="form-row">
+            <span>What needs doing?</span>
+            <input id="oneoffTitle" type="text" autocomplete="off" maxlength="120" placeholder="e.g. Clean the oven" />
+          </label>
+          <div class="form-row">
+            <label for="oneoffDue">Day (optional)</label>
+            <div class="date-row">
+              <input id="oneoffDue" type="date" />
+              <button id="oneoffDueClear" class="text-btn" type="button">No day</button>
+            </div>
+          </div>
+          <label class="form-row">
+            <span>Who does it?</span>
+            <select id="oneoffWho"></select>
+          </label>
+          <label class="form-row">
+            <span>Minutes it takes</span>
+            <input id="oneoffMinutes" type="number" min="1" max="600" inputmode="numeric" />
+            <small class="hint" id="oneoffPtsHint"></small>
+          </label>
+          <label class="form-row">
+            <span>Notes (optional)</span>
+            <input id="oneoffNotes" type="text" autocomplete="off" maxlength="300" placeholder="anything worth remembering" />
+          </label>
+        </section>
+        <div class="row-btns">
+          <button id="saveOneoffBtn" class="btn primary" type="button">Save job</button>
+          <button id="deleteOneoffBtn" class="btn ghost danger" type="button" hidden>Remove job</button>
+        </div>
+        <p class="hint">Shows on both phones. A job with no day, or one not done by its day, shows on today until it is ticked.</p>
       </div>
     </div>
   </div>

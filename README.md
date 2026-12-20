@@ -64,6 +64,12 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   Tick what has been bought, tap an item to change it, or press × to remove it. Adding something bought before puts
   it back on the list. It is the same on both phones. Ticks are kept apart from the words, so one person can tick
   an item while the other is changing it. If both change the words, the newest wins.
+- **One-off jobs** (＋, then **Just once**): a job done once, with a day if it has one, who does it, the minutes and a
+  note. It shows on its day under **One-off jobs**. One with no day, or not done by its day, shows on today ("Was due
+  Wed 23 Dec") until it is ticked, and once ticked it stays on the day it was done. Points work as for other jobs and
+  count in the week it was done, but one-off jobs are never core jobs: they don't change streaks or the team target.
+  Tap ✏️ to change or remove one. The words and the tick are kept apart, like the shopping list, so one phone can tick
+  a job while the other changes it.
 
 ## The routine
 

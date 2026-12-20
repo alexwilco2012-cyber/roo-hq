@@ -300,6 +300,44 @@ window.RooHQ = window.RooHQ || {};
     return role === "me" ? "anna" : (role === "anna" ? "both" : "me");
   }
 
+  // ---- one-off jobs ----
+
+  // A local date as "2026-12-23", the form one-off jobs keep their dates in.
+  function isoDay(d) {
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  // "2026-12-23" if it is a real date, otherwise null.
+  function validIsoDay(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d\d-\d\d$/.test(s)) return null;
+    var d = new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+    return isoDay(d) === s ? s : null;
+  }
+
+  // "2026-12-23" -> "Wed 23 Dec".
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dayLabel(s) {
+    var d = new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+    return Seed.DAY_SHORT[dayIndexOf(d)] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+  }
+
+  // The one-off jobs to show on `day` (both "YYYY-MM-DD"), from Store.getOneoffs():
+  //  - done: on the day it was ticked
+  //  - not done, dated today or later: on its date
+  //  - not done, with no date or a date that has passed: on today, with `late` set when it was due before today
+  function oneoffsOn(list, day, today) {
+    var out = [];
+    (list || []).forEach(function (j) {
+      var show = j.done ? j.doneDay === day : (j.due && j.due >= today) ? j.due === day : day === today;
+      if (!show) return;
+      var c = {};
+      for (var k in j) { if (Object.prototype.hasOwnProperty.call(j, k)) c[k] = j[k]; }
+      c.late = !j.done && !!j.due && j.due < today;
+      out.push(c);
+    });
+    return out;
+  }
+
   RooHQ.Logic = {
     dayIndexOf: dayIndexOf,
     mondayStart: mondayStart,
@@ -327,6 +365,10 @@ window.RooHQ = window.RooHQ || {};
     lockReason: lockReason,
     isHiddenSeasonal: isHiddenSeasonal,
     isHiddenMow: isHiddenSeasonal,  // back-compat alias
-    nextInCycle: nextInCycle
+    nextInCycle: nextInCycle,
+    isoDay: isoDay,
+    validIsoDay: validIsoDay,
+    dayLabel: dayLabel,
+    oneoffsOn: oneoffsOn
   };
 })(window.RooHQ);

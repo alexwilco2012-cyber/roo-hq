@@ -128,11 +128,31 @@ window.RooHQ = window.RooHQ || {};
         }
       });
     }
+    // One-off jobs: the words in `oneoffs` and the tick in `oneoffDone`, like the shopping list.
+    if (remote.oneoffs) {
+      var loo = local.oneoffs || (local.oneoffs = {});
+      Object.keys(remote.oneoffs).forEach(function (id) {
+        var was = loo[id] && loo[id].v;
+        if (mergeField(loo, id, remote.oneoffs[id])) {
+          var is = loo[id].v;
+          changes.push({ kind: is ? (was ? "oneoffEdit" : "oneoffAdd") : "oneoffRemove", id: id, title: (is || was || {}).title, by: is && is.by });
+        }
+      });
+    }
+    if (remote.oneoffDone) {
+      var lod = local.oneoffDone || (local.oneoffDone = {});
+      Object.keys(remote.oneoffDone).forEach(function (id) {
+        if (mergeField(lod, id, remote.oneoffDone[id])) {
+          var job = local.oneoffs && local.oneoffs[id] && local.oneoffs[id].v, d = lod[id].v;
+          changes.push({ kind: "oneoffDone", id: id, value: !!d, title: (job || {}).title, by: d && d.by });
+        }
+      });
+    }
     return changes;
   }
 
   // Map-of-fields sections pushed with the same newest-wins rule.
-  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought"];
+  var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"];
 
   // Fields where `local` is strictly newer than `remote` — i.e. what we should push up.
   // Returns an RTDB update map { "path/to/field": fieldObject }.

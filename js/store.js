@@ -31,7 +31,9 @@ window.RooHQ = window.RooHQ || {};
       teamGoals: {},        // week stamp (Monday yyyymmdd) -> { v: team reward key, ts }
       redemptions: {},      // id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
       shopping: {},         // id -> { v: { text, at, by } | null (removed), ts }
-      bought: {}            // the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
+      bought: {},           // the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
+      oneoffs: {},          // id -> { v: { title, due: "YYYY-MM-DD" | null, who, minutes, notes, at, by } | null (removed), ts }
+      oneoffDone: {}        // the same id -> { v: { by, at, pts, owner, day: "YYYY-MM-DD" } | null (not done), ts }
     };
   }
 
@@ -62,7 +64,7 @@ window.RooHQ = window.RooHQ || {};
     if (d.officeDays && typeof d.officeDays === "object") base.officeDays = d.officeDays;
     if (d.customTemplates && typeof d.customTemplates === "object") base.customTemplates = d.customTemplates;
     if (d.templateEdits && typeof d.templateEdits === "object") base.templateEdits = d.templateEdits;
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought"].forEach(function (k) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"].forEach(function (k) {
       if (d[k] && typeof d[k] === "object") base[k] = d[k];
     });
     return base;
@@ -373,7 +375,7 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // Always newer than the copy it replaces, so a phone whose clock is behind still wins when it changes something.
-  function writeShopping(changes, section) {
+  function writeFields(changes, section) {
     section = section || "shopping";
     var patches = Object.keys(changes).map(function (id) {
       var was = doc[section][id], field = { v: changes[id], ts: Math.max(now(), was ? was.ts + 1 : 0) };
@@ -392,7 +394,7 @@ window.RooHQ = window.RooHQ || {};
     var id = "s-" + now() + "-" + Math.floor(Math.random() * 1e9).toString(36), change = {};
     change[id] = { text: text, at: at, by: by || null };
     if (old) change[old.id] = null;
-    writeShopping(change);
+    writeFields(change);
     return id;
   }
 
@@ -415,7 +417,7 @@ window.RooHQ = window.RooHQ || {};
     if (!i || i.done === !!done) return false;
     if (!done) { putOnList(i.text, i.at, by, i); return true; }
     change[id] = { by: by || null, at: now() };
-    writeShopping(change, "bought");
+    writeFields(change, "bought");
     return true;
   }
 
@@ -424,15 +426,105 @@ window.RooHQ = window.RooHQ || {};
     var clean = shopText(text), i = shopItem(id), change = {};
     if (!i || i.text === clean) return false;
     change[id] = clean ? { text: clean, at: i.at, by: i.by } : null;
-    writeShopping(change);
+    writeFields(change);
     return true;
   }
 
   function removeShopping(ids) {
     var gone = {};                               // tombstones, so the removal syncs
     ids.forEach(function (id) { if (doc.shopping[id] && doc.shopping[id].v) gone[id] = null; });
-    writeShopping(gone);
+    writeFields(gone);
     return Object.keys(gone).length;
+  }
+
+  // --- one-off jobs (synced) ---------------------------------------------
+  // Done once, on or by a date if it has one. Like the shopping list, the words and the tick are kept
+  // apart, so one phone can tick a job while the other changes it.
+
+  var ONEOFF_MAX = 120, ONEOFF_NOTE_MAX = 300;
+  function oneoffMinutes(m) {
+    m = Number(m);
+    return m > 0 ? Math.max(1, Math.min(600, Math.round(m))) : RooHQ.Seed.DEFAULT_MINUTES;
+  }
+  function oneoffWho(w) { return w === "me" || w === "anna" ? w : "both"; }
+  function cleanWords(text, max) {
+    return String(typeof text === "string" || typeof text === "number" ? text : "").replace(/\s+/g, " ").trim().slice(0, max).trim();
+  }
+
+  // Every one-off job that has not been removed, soonest date first, then those with no date, each in the order added.
+  function getOneoffs() {
+    var Logic = RooHQ.Logic, out = [];
+    Object.keys(doc.oneoffs).forEach(function (id) {
+      var v = doc.oneoffs[id] && doc.oneoffs[id].v, title = v && typeof v === "object" ? cleanWords(v.title, ONEOFF_MAX) : "";
+      if (!title) return;
+      var d = doc.oneoffDone[id] && doc.oneoffDone[id].v;
+      if (!d || typeof d !== "object") d = null;
+      var minutes = oneoffMinutes(v.minutes);
+      out.push({
+        id: id, title: title, due: Logic.validIsoDay(v.due), who: oneoffWho(v.who), minutes: minutes, pts: RooHQ.Game.points(minutes),
+        notes: cleanWords(v.notes, ONEOFF_NOTE_MAX) || null, at: Number(v.at) || 0, by: v.by || null,
+        done: !!d, doneBy: (d && d.by) || null, doneAt: Number(d && d.at) || 0,
+        doneDay: d ? (Logic.validIsoDay(d.day) || Logic.isoDay(new Date(Number(d.at) || 0))) : null
+      });
+    });
+    return out.sort(function (a, b) {
+      if (a.due !== b.due) return !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1;
+      return (a.at - b.at) || (a.id < b.id ? -1 : 1);
+    });
+  }
+  function oneoff(id) { return getOneoffs().filter(function (j) { return j.id === id; })[0] || null; }
+
+  // The saved form of a job: `job` holds the fields to set, `was` the job as it stands (when changing one).
+  function oneoffRecord(job, was, by) {
+    was = was || {};
+    function pick(k) { return job[k] !== undefined ? job[k] : was[k]; }
+    var title = cleanWords(pick("title"), ONEOFF_MAX);
+    if (!title) return null;
+    return { title: title, due: RooHQ.Logic.validIsoDay(pick("due")), who: oneoffWho(pick("who")), minutes: oneoffMinutes(pick("minutes")),
+             notes: cleanWords(pick("notes"), ONEOFF_NOTE_MAX) || null, at: was.at || now(), by: was.at ? (was.by || null) : (by || null) };
+  }
+
+  // Adds a job: { title, due ("YYYY-MM-DD" or none), who ("me" | "anna" | "both"), minutes, notes }.
+  // Returns its id, or null when it has no title.
+  function addOneoff(job, by) {
+    var rec = oneoffRecord(job || {}, null, by), change = {}, last = 0;
+    if (!rec) return null;
+    getOneoffs().forEach(function (j) { if (j.at > last) last = j.at; });
+    rec.at = Math.max(rec.at, last + 1);         // several added at once keep the order they were given in
+    var id = "o-" + now() + "-" + Math.floor(Math.random() * 1e9).toString(36);
+    change[id] = rec;
+    writeFields(change, "oneoffs");
+    return id;
+  }
+
+  // Changes the fields given in `patch` (a due or notes of null clears it). Clearing the title is refused.
+  function changeOneoff(id, patch) {
+    var j = oneoff(id), change = {};
+    if (!j) return false;
+    var rec = oneoffRecord(patch || {}, j);
+    if (!rec || JSON.stringify(rec) === JSON.stringify(oneoffRecord({}, j))) return false;
+    change[id] = rec;
+    writeFields(change, "oneoffs");
+    return true;
+  }
+
+  // The tick is left as it is, so points already earned stay.
+  function removeOneoff(id) {
+    var change = {};
+    if (!oneoff(id)) return false;
+    change[id] = null;                           // tombstone, so the removal syncs
+    writeFields(change, "oneoffs");
+    return true;
+  }
+
+  // Ticks or unticks a job for `by`, with the points it is worth now. `day` ("YYYY-MM-DD") is the day it was
+  // done, today on this device if not given: the job then shows on that day, and its points count in that week.
+  function setOneoffDone(id, done, by, day) {
+    var j = oneoff(id), change = {};
+    if (!j || j.done === !!done) return false;
+    change[id] = done ? { by: by || null, at: now(), pts: j.pts, owner: j.who, day: RooHQ.Logic.validIsoDay(day) || RooHQ.Logic.isoDay(new Date()) } : null;
+    writeFields(change, "oneoffDone");
+    return true;
   }
 
   // --- merge (remote) ----------------------------------------------------
@@ -490,7 +582,7 @@ window.RooHQ = window.RooHQ || {};
     Object.keys(doc.templateEdits).forEach(function (key) {
       patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
     });
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought"].forEach(function (section) {
+    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone"].forEach(function (section) {
       Object.keys(doc[section] || {}).forEach(function (key) {
         patches.push({ path: section + "/" + key, value: doc[section][key] });
       });
@@ -549,6 +641,11 @@ window.RooHQ = window.RooHQ || {};
     addShopping: addShopping,
     setShoppingDone: setShoppingDone,
     renameShopping: renameShopping,
-    removeShopping: removeShopping
+    removeShopping: removeShopping,
+    getOneoffs: getOneoffs,
+    addOneoff: addOneoff,
+    changeOneoff: changeOneoff,
+    removeOneoff: removeOneoff,
+    setOneoffDone: setOneoffDone
   };
 })(window.RooHQ);

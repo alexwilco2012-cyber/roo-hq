@@ -14,6 +14,7 @@ window.RooHQ = window.RooHQ || {};
   var BONUS_KEY = "roohq.ui.bonusOpen";   // local only: which days have "Bonus jobs" expanded
   var currentMonday;
   var choreMap = {};       // instanceID -> chore (current week)
+  var oneoffMap = {};      // one-off job id -> job, as shown in the week on screen
   var lastStamp = null;    // to decide when to refocus "today"
   var opened = false;      // first render done
   var currentFilter = "all"; // all | me | anna
@@ -44,6 +45,7 @@ window.RooHQ = window.RooHQ || {};
     wireChoreForm();
     wireRewards();
     wireShopping();
+    wireOneoffForm();
     wireWhoSheet();
 
     Store.onChange(function (ev) {
@@ -78,7 +80,9 @@ window.RooHQ = window.RooHQ || {};
      "choreDay", "choreDayRow", "choreDaysRow", "choreDays", "choreClock", "choreClockHint", "choreMinutes", "chorePtsHint",
      "choreCore", "choreTime", "choreWho", "choreNotes", "saveChoreBtn", "deleteChoreBtn",
      "rewardsSheet", "rewardsBody", "whoSheet",
-     "shoppingBtn", "shoppingCount", "shoppingSheet", "shoppingForm", "shoppingNew", "shoppingList"
+     "shoppingBtn", "shoppingCount", "shoppingSheet", "shoppingForm", "shoppingNew", "shoppingList",
+     "choreKindRow", "oneoffSheet", "oneoffSheetTitle", "oneoffKindRow", "oneoffTitle", "oneoffDue", "oneoffDueClear",
+     "oneoffWho", "oneoffMinutes", "oneoffPtsHint", "oneoffNotes", "saveOneoffBtn", "deleteOneoffBtn"
     ].forEach(function (id) { els[id] = $(id); });
   }
 
@@ -134,7 +138,7 @@ window.RooHQ = window.RooHQ || {};
     return null;
   }
 
-  function tallyOpts(prefix) { return { prefix: prefix, ptsOf: ptsOfId, assigneeOf: assigneeOfId }; }
+  function tallyOpts(prefix) { return { prefix: prefix, ptsOf: ptsOfId, assigneeOf: assigneeOfId, oneoffDone: Store.getDoc().oneoffDone }; }
   function lifetime() { return Game.tally(Store.getDoc().overrides, tallyOpts(null)); }
   function weekTally(monday) { return Game.tally(Store.getDoc().overrides, tallyOpts(Logic.stamp(monday))); }
 
@@ -190,6 +194,18 @@ window.RooHQ = window.RooHQ || {};
     // group by day
     var byDay = {};
     chores.forEach(function (c) { (byDay[c.dayIndex] = byDay[c.dayIndex] || []).push(c); });
+
+    // One-off jobs: on their day, on the day they were ticked, or on today when they have no day or are late.
+    var oneoffs = Store.getOneoffs(), todayIso = Logic.isoDay(new Date()), oneoffDays = {};
+    oneoffMap = {};
+    for (var di = 0; di < 7; di++) {
+      var list = Logic.oneoffsOn(oneoffs, Logic.isoDay(Logic.dateForDayIndex(currentMonday, di)), todayIso)
+        .filter(function (j) { return matchesFilter(j.who); });
+      if (!list.length) continue;
+      oneoffDays[di] = list;
+      list.forEach(function (j) { oneoffMap[j.id] = j; });
+      byDay[di] = byDay[di] || [];
+    }
     var days = Object.keys(byDay).map(Number).sort(function (a, b) { return a - b; });
 
     var todayIdx = thisWeek ? Logic.dayIndexOf(new Date()) : -1;
@@ -198,7 +214,7 @@ window.RooHQ = window.RooHQ || {};
       html = '<div class="empty"><div class="big">🐾</div>Nothing scheduled this week.</div>';
     }
     days.forEach(function (di) {
-      html += dayHTML(di, byDay[di], todayIdx === di);
+      html += dayHTML(di, byDay[di], todayIdx === di, oneoffDays[di] || []);
     });
     els.days.innerHTML = html;
     measureTopbar();
@@ -279,7 +295,7 @@ window.RooHQ = window.RooHQ || {};
     els.scoreboard.innerHTML = h;
   }
 
-  function dayHTML(di, items, isToday) {
+  function dayHTML(di, items, isToday, oneoffs) {
     items = items.slice().sort(Logic.ordering);
     var core = items.filter(function (c) { return c.core; });
     var bonus = items.filter(function (c) { return !c.core; });
@@ -313,6 +329,12 @@ window.RooHQ = window.RooHQ || {};
     if (!core.length) h += '<p class="none">No core jobs.</p>';
     core.forEach(function (c) { h += choreHTML(c); });
     h += "</div>";
+
+    if (oneoffs && oneoffs.length) {
+      h += '<div class="section-label">One-off jobs</div><div class="day-chores">';
+      oneoffs.forEach(function (j) { h += oneoffHTML(j); });
+      h += "</div>";
+    }
 
     if (bonus.length) {
       var open = isBonusOpen(ymd);
@@ -384,6 +406,32 @@ window.RooHQ = window.RooHQ || {};
     }
 
     h += "</article>";
+    return h;
+  }
+
+  // A one-off job's card: like a chore's, with the day it was due when that has passed.
+  function oneoffHTML(j) {
+    var ownerCol = colorVar(j.who), id = esc(j.id);
+    var h = '<article class="chore oneoff ' + (j.done ? "done" : "") + '" style="--owner:' + ownerCol + '">';
+    h += '<button class="edit-btn" data-act="oneoff-edit" data-id="' + id + '" aria-label="Edit one-off job">✏️</button>';
+    h += '<div class="chore-top">';
+    h += '<button class="done-btn ' + (j.done ? "checked" : "") + '" data-act="oneoff-done" data-id="' + id +
+         '" aria-label="' + (j.done ? "Mark not done" : "Mark done") + '">' + (j.done ? "✓" : "○") + "</button>";
+    h += '<div class="chore-main">';
+    h += '<div class="chore-title">' + esc(j.title) + "</div>";
+    h += '<div class="chore-meta">' + (inGame() ? '<span class="pts" title="' + plural(j.pts, "point") + '">+' + j.pts + "</span>" : "") +
+         '<span class="cat-ico">📌</span> One-off' + (j.late ? ' · <span class="late">Was due ' + esc(Logic.dayLabel(j.due)) + "</span>" : "") + "</div>";
+    if (j.notes) h += '<div class="chore-notes">' + esc(j.notes) + "</div>";
+    h += "</div></div>";
+    h += '<div class="owner-picker">';
+    Seed.SWAP_TARGETS.forEach(function (role) {
+      var sel = role === j.who;
+      h += '<button class="seg ' + (sel ? "sel" : "") + '" style="--c:' + colorVar(role) +
+           '" data-act="oneoff-who" data-id="' + id + '" data-role="' + role +
+           '" aria-label="Assign to ' + esc(Store.name(role)) + '"' + (sel ? ' aria-pressed="true"' : "") + ">" +
+           (sel ? '<span class="tick">✓</span>' : "") + esc(Store.name(role)) + "</button>";
+    });
+    h += "</div></article>";
     return h;
   }
 
@@ -465,6 +513,9 @@ window.RooHQ = window.RooHQ || {};
       if (c.kind === "shopAdd") return "🛒 " + shorten(c.title || "Shopping");
       if (c.kind === "shopBought") return "🛒 Bought: " + shorten(c.title || "");
       if (c.kind === "shopEdit" || c.kind === "shopRemove") return "Shopping list updated";
+      if (c.kind === "oneoffAdd") return "＋ One-off job: “" + shorten(c.title || "a job") + "”";
+      if (c.kind === "oneoffDone") return (c.value ? "✓ " : "○ ") + "“" + shorten(c.title || "a one-off job") + "”";
+      if (c.kind === "oneoffEdit" || c.kind === "oneoffRemove") return "One-off jobs updated";
       if (c.kind === "redeemFulfilled") return (c.value ? "Reward given: " : "Reward not given yet: ") + (c.title || "");
       if (c.kind === "redeemCancel") return "Redemption cancelled: " + (c.title || "");
       return "Updated";
@@ -509,6 +560,12 @@ window.RooHQ = window.RooHQ || {};
     } else if (act === "bonus") {
       toggleBonus(btn.getAttribute("data-ymd"));
       render();
+    } else if (act === "oneoff-done") {
+      onOneoffTick(btn);
+    } else if (act === "oneoff-who") {
+      Store.changeOneoff(btn.getAttribute("data-id"), { who: btn.getAttribute("data-role") });
+    } else if (act === "oneoff-edit") {
+      openOneoffForm(btn.getAttribute("data-id"));
     }
   }
 
@@ -559,6 +616,25 @@ window.RooHQ = window.RooHQ || {};
       if (sb) sb.classList.add("just-filled");
     }
     if (msgs.length) toast(msgs.join(" "), 4200);
+  }
+
+  // A one-off job is ticked for today, whichever day it was shown on, and stays on today once done.
+  // It earns points but is not part of the core jobs, so it never changes a streak.
+  function onOneoffTick(btn) {
+    var id = btn.getAttribute("data-id"), j = oneoffMap[id];
+    if (!j) return;
+    if (j.done) { Store.setOneoffDone(id, false); return; }
+    var rect = btn.getBoundingClientRect(), thisMonday = Logic.mondayStart(new Date());
+    var teamBefore = teamInfo(thisMonday).full;
+    Store.setOneoffDone(id, true, Store.phoneRole() || (j.who === "both" ? null : j.who));   // re-renders
+    if (!Game.started(Logic.stamp(new Date()))) { toast("Ticked. " + startText() + "."); return; }
+    floatPoints(rect, j.pts);
+    var team = teamInfo(thisMonday);
+    if (!teamBefore && team.full) {
+      toast("Team goal reached. " + (team.goal ? team.goal.title + " is unlocked." : "Reward unlocked."), 4200);
+      var sb = els.scoreboard.querySelector(".team");
+      if (sb && isThisWeek()) sb.classList.add("just-filled");
+    }
   }
 
   // A brief "+N" that rises from the tick button.
@@ -1093,6 +1169,7 @@ window.RooHQ = window.RooHQ || {};
     els.choreCore.checked = tpl ? !!tpl.core : false;
     updatePtsHint();
     els.deleteChoreBtn.hidden = !editingKey;
+    if (els.choreKindRow) els.choreKindRow.hidden = !!editingKey || !els.oneoffSheet;
     updateDayRowVisibility();
     updateClockHint();
 
@@ -1176,6 +1253,81 @@ window.RooHQ = window.RooHQ || {};
     else Store.removeTemplate(editingKey);    // remove a built-in chore (synced)
     closeChoreForm();
     toast("Chore removed.");
+  }
+
+  // ---------- add / edit one-off jobs ----------
+  var editingOneoff = null;
+
+  function wireOneoffForm() {
+    if (!els.oneoffSheet) return;   // an older cached index.html has no one-off sheet
+    document.querySelectorAll('[data-close="oneoff"]').forEach(function (b) {
+      b.addEventListener("click", closeOneoffForm);
+    });
+    els.saveOneoffBtn.addEventListener("click", saveOneoff);
+    els.deleteOneoffBtn.addEventListener("click", deleteOneoff);
+    els.oneoffDueClear.addEventListener("click", function () { els.oneoffDue.value = ""; });
+    els.oneoffMinutes.addEventListener("input", updateOneoffPts);
+    // A new job can be switched between the two forms, keeping what was typed.
+    if (els.choreKindRow) els.choreKindRow.addEventListener("click", function (e) {
+      if (!e.target.closest('[data-kind="once"]')) return;
+      var typed = els.choreTitle.value;
+      closeChoreForm();
+      openOneoffForm(null, typed);
+    });
+    els.oneoffKindRow.addEventListener("click", function (e) {
+      if (!e.target.closest('[data-kind="repeat"]')) return;
+      var typed = els.oneoffTitle.value;
+      closeOneoffForm();
+      openChoreForm(null);
+      els.choreTitle.value = typed;
+    });
+  }
+
+  function oneoffFormMinutes() {
+    var m = parseInt(els.oneoffMinutes.value, 10);
+    return (m > 0) ? Math.min(m, 600) : Seed.DEFAULT_MINUTES;
+  }
+  function updateOneoffPts() { els.oneoffPtsHint.textContent = "Worth " + plural(Game.points(oneoffFormMinutes()), "point") + "."; }
+
+  function openOneoffForm(id, title) {
+    if (!els.oneoffSheet) return;
+    var j = id ? Store.getOneoffs().filter(function (x) { return x.id === id; })[0] : null;
+    if (id && !j) return;
+    editingOneoff = j ? j.id : null;
+    els.oneoffSheetTitle.textContent = j ? "Edit one-off job" : "New one-off job";
+    els.oneoffKindRow.hidden = !!j;
+    els.oneoffTitle.value = j ? j.title : (title || "");
+    els.oneoffDue.value = j && j.due ? j.due : "";
+    fillSelect(els.oneoffWho, ["both", "me", "anna"].map(function (r) { return [r, Store.name(r)]; }), j ? j.who : "both");
+    els.oneoffMinutes.value = j ? j.minutes : Seed.DEFAULT_MINUTES;
+    els.oneoffNotes.value = j && j.notes ? j.notes : "";
+    els.deleteOneoffBtn.hidden = !j;
+    updateOneoffPts();
+    els.oneoffSheet.hidden = false;
+    setTimeout(function () { els.oneoffTitle.focus(); }, 50);
+  }
+
+  function closeOneoffForm() { if (els.oneoffSheet) els.oneoffSheet.hidden = true; editingOneoff = null; }
+
+  function saveOneoff() {
+    var title = (els.oneoffTitle.value || "").trim();
+    if (!title) { els.oneoffTitle.focus(); toast("Give the job a name."); return; }
+    var due = Logic.validIsoDay(els.oneoffDue.value);
+    if (els.oneoffDue.value && !due) { toast("That day could not be read."); return; }
+    var job = { title: title, due: due, who: els.oneoffWho.value, minutes: oneoffFormMinutes(), notes: (els.oneoffNotes.value || "").trim() || null };
+    var was = editingOneoff;
+    if (was) Store.changeOneoff(was, job);
+    else Store.addOneoff(job, Store.phoneRole());
+    closeOneoffForm();
+    toast(was ? "One-off job updated." : due ? "One-off job added for " + Logic.dayLabel(due) + "." : "One-off job added. It shows on today until it is ticked.");
+  }
+
+  function deleteOneoff() {
+    if (!editingOneoff) return;
+    if (!confirm("Remove this one-off job from both phones?")) return;
+    Store.removeOneoff(editingOneoff);
+    closeOneoffForm();
+    toast("One-off job removed.");
   }
 
   // ---------- backup ----------

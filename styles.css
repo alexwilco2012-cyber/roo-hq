@@ -262,6 +262,15 @@ button, input { font-family: inherit; }
 .form-row select { appearance: none; -webkit-appearance: none; }
 .form-row input:focus, .form-row select:focus { outline: none; border-bottom-color: var(--me); }
 
+/* one-off jobs */
+.kind-picker { margin: 0 0 14px; }
+.kind-picker[hidden] { display: none; }
+.form-row > label { font-size: 0.82rem; color: var(--muted); }
+.date-row { display: flex; align-items: center; gap: 12px; }
+.date-row input { flex: 1; min-width: 0; }
+.date-row .text-btn { flex: none; font-size: 0.9rem; min-height: 40px; }
+.chore-meta .late { color: #C0562B; font-weight: 650; }
+
 .empty { text-align: center; color: var(--muted); padding: 48px 0; }
 .empty .big { font-size: 2rem; }
 

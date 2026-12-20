@@ -710,6 +710,130 @@
     assert("merge: doc without game sections takes them in", ok && bare.rewards.k.v.title === "T");
   })();
 
+  // ============ One-off jobs ============
+  // Adding, changing, ticking and removing on one phone, where they show, their points, then two phones at once,
+  // and phones still running the version from before one-off jobs.
+  (function () {
+    var S = RooHQ.Store, d = S.getDoc(), Game = RooHQ.Game, savedJobs = d.oneoffs, savedDone = d.oneoffDone, savedStart = Seed.START;
+    d.oneoffs = {}; d.oneoffDone = {};
+    function titles(list) { return list.map(function (j) { return (j.done ? "x " : "") + j.title + (j.late ? " (late)" : ""); }); }
+
+    var hoover = S.addOneoff({ title: "  Hoover   the landing ", due: "2026-12-23", who: "me", minutes: 30 }, "me");
+    var mop = S.addOneoff({ title: "Mop the bathroom floors", due: "2026-12-23", who: "both", minutes: 20, notes: "Both bathrooms" }, "anna");
+    var rod = S.addOneoff({ title: "Fix the curtain rod", due: "2026-12-26", who: "me" }, "me");
+    var bins = S.addOneoff({ title: "Empty the bins upstairs" }, "anna");
+    eq("oneoff: a job needs a title", S.addOneoff({ title: "   " }, "me"), null);
+    same("oneoff: soonest day first, then those with no day", titles(S.getOneoffs()),
+      ["Hoover the landing", "Mop the bathroom floors", "Fix the curtain rod", "Empty the bins upstairs"]);
+    var h = S.getOneoffs()[0], b = S.getOneoffs()[3];
+    same("oneoff: what is saved", [h.due, h.who, h.minutes, h.pts, h.by, b.due, b.who, b.minutes, b.by, b.notes],
+      ["2026-12-23", "me", 30, 6, "me", null, "both", Seed.DEFAULT_MINUTES, "anna", null]);
+    var x = S.addOneoff({ title: "X", due: "2026-02-30" });
+    eq("oneoff: a made-up date is not kept", S.getOneoffs().filter(function (j) { return j.id === x; })[0].due, null);
+    S.removeOneoff(x);
+
+    var on = function (day, today) { return titles(Logic.oneoffsOn(S.getOneoffs(), day, today)); };
+    same("show: a dated job is on its day, one with no day on today", [on("2026-12-21", "2026-12-21"), on("2026-12-23", "2026-12-21"), on("2026-12-26", "2026-12-21")],
+      [["Empty the bins upstairs"], ["Hoover the landing", "Mop the bathroom floors"], ["Fix the curtain rod"]]);
+    same("show: a job not done by its day moves to today, and says so", [on("2026-12-24", "2026-12-24"), on("2026-12-23", "2026-12-24")],
+      [["Hoover the landing (late)", "Mop the bathroom floors (late)", "Empty the bins upstairs"], []]);
+    eq("show: the day it was due reads well", Logic.dayLabel("2026-12-23"), "Wed 23 Dec");
+
+    Seed.START = "20261221";
+    S.setOneoffDone(hoover, true, "anna", "2026-12-24");
+    S.setOneoffDone(mop, true, "anna", "2026-12-22");
+    same("show: a done job stays on the day it was ticked", [on("2026-12-24", "2026-12-25"), on("2026-12-22", "2026-12-25"), on("2026-12-23", "2026-12-25")],
+      [["x Hoover the landing"], ["x Mop the bathroom floors"], []]);
+    var pts = d.oneoffDone[hoover].v;
+    same("tick: points, who and the day are saved with the tick", [pts.pts, pts.by, pts.owner, pts.day], [6, "anna", "me", "2026-12-24"]);
+    eq("tick: ticking twice changes nothing", S.setOneoffDone(hoover, true, "me"), false);
+    same("points: to whoever ticked it, both for a Both job, in the week it was done",
+      [Game.oneoffTally(d.oneoffDone, "20261221"), Game.oneoffTally(d.oneoffDone, "20261228")], [{ me: 4, anna: 10, team: 10 }, { me: 0, anna: 0, team: 0 }]);
+    same("points: added to the week's points by tally", Game.tally({}, { prefix: "20261221", oneoffDone: d.oneoffDone }), { me: 4, anna: 10, team: 10 });
+    S.changeOneoff(hoover, { minutes: 90, title: "Hoover the landing and stairs" });
+    same("points: changing a ticked job keeps the points it earned", [Game.oneoffTally(d.oneoffDone).anna, S.getOneoffs()[0].done], [10, true]);
+    S.setOneoffDone(bins, true, "me", "2026-12-20");
+    eq("points: nothing before the start date", Game.oneoffTally(d.oneoffDone).me, 4);
+    var lateDay = { v: { by: "me", at: new Date(2026, 11, 29, 10).getTime(), pts: 3 }, ts: 1 };
+    d.oneoffDone.old = lateDay;
+    eq("points: a tick saved without its day counts on the day it was made", Game.oneoffTally(d.oneoffDone, "20261228").me, 3);
+    delete d.oneoffDone.old;
+    S.setOneoffDone(hoover, false);
+    same("tick: unticking takes the points back and puts the job back", [Game.oneoffTally(d.oneoffDone).anna, on("2026-12-24", "2026-12-24")[0]], [4, "Hoover the landing and stairs (late)"]);
+    var week = Logic.generateWeek(Logic.dateFromStamp("20261221"), S.getCustomTemplates(), S.effectiveBaseTemplates());
+    eq("points: one-off jobs are never cards of the week, so never in a streak or the team target",
+      week.some(function (c) { return /^o-/.test(c.templateKey) || S.getOneoffs().some(function (j) { return j.title === c.title; }); }), false);
+    Seed.START = savedStart;
+
+    eq("change: the words can be changed", S.changeOneoff(rod, { title: "Put the spare room curtain rod back up", due: null, who: "both" }), true);
+    var r = S.getOneoffs().filter(function (j) { return j.id === rod; })[0];
+    same("change: a day can be taken off", [r.title, r.due, r.who, r.by], ["Put the spare room curtain rod back up", null, "both", "me"]);
+    same("change: an empty title or no change saves nothing", [S.changeOneoff(rod, { title: " " }), S.changeOneoff(rod, { who: "both" }), S.changeOneoff("nope", { who: "me" })], [false, false, false]);
+    d.oneoffs[rod].ts = Date.now() + 600000;
+    var ahead = d.oneoffs[rod].ts; S.changeOneoff(rod, { minutes: 45 });
+    assert("change: an edit wins over a phone whose clock is ahead", d.oneoffs[rod].ts > ahead);
+    eq("remove: a job can be removed", S.removeOneoff(rod), true);
+    same("remove: it is gone and leaves a mark so the removal syncs", [S.getOneoffs().some(function (j) { return j.id === rod; }), d.oneoffs[rod].v, typeof d.oneoffs[rod].ts], [false, null, "number"]);
+    d.oneoffs.odd = { v: "x", ts: 1 }; d.oneoffs.none = { ts: 1 }; d.oneoffs.bad = { v: { title: 5, due: 7, who: "roo", minutes: "lots" }, ts: 1 };
+    var odd = S.getOneoffs().filter(function (j) { return j.id === "bad"; })[0];
+    same("odd saved values do not break the list", [S.getOneoffs().length, odd.title, odd.due, odd.who, odd.minutes], [4, "5", null, "both", Seed.DEFAULT_MINUTES]);
+    d.oneoffs = savedJobs; d.oneoffDone = savedDone;
+    S.save();
+
+    // ---- two phones ----
+    var a, b2, cloud, job = function (title) { return { title: title, due: "2026-12-23", who: "both", minutes: 10, at: 1, by: "me" }; };
+    function start() { a = makeDoc(); b2 = makeDoc(); cloud = {}; a.oneoffs = { one: { v: job("Clean the sinks"), ts: 10 } }; converge(a, b2, cloud); }
+    function sees(doc) { d.oneoffs = doc.oneoffs || {}; d.oneoffDone = doc.oneoffDone || {}; var out = titles(S.getOneoffs()); d.oneoffs = savedJobs; d.oneoffDone = savedDone; return out; }
+    function onPhone(doc, fn) { d.oneoffs = doc.oneoffs || (doc.oneoffs = {}); d.oneoffDone = doc.oneoffDone || (doc.oneoffDone = {}); fn(); d.oneoffs = savedJobs; d.oneoffDone = savedDone; }
+    start();
+    same("sync: a job added on one phone reaches the other", sees(b2), ["Clean the sinks"]);
+    onPhone(a, function () { S.addOneoff({ title: "Scrape the stairs" }, "me"); }); onPhone(b2, function () { S.addOneoff({ title: "Wash the skirting boards" }, "anna"); }); converge(a, b2, cloud);
+    same("sync: jobs added on both phones at once are both kept", [sees(a).length, sees(b2).length, sees(a).join() === sees(b2).join()], [3, 3, true]);
+    start(); onPhone(a, function () { S.setOneoffDone("one", true, "me", "2026-12-23"); }); onPhone(b2, function () { S.changeOneoff("one", { title: "Clean both sinks" }); }); converge(a, b2, cloud);
+    same("sync: a tick and an edit at the same time both land", [sees(a), sees(b2)], [["x Clean both sinks"], ["x Clean both sinks"]]);
+    start(); onPhone(a, function () { S.changeOneoff("one", { who: "me" }); }); onPhone(b2, function () { S.changeOneoff("one", { minutes: 25 }); });
+    b2.oneoffs.one.ts += 1; converge(a, b2, cloud);   // the second phone's edit was the later one
+    same("sync: two edits at once end the same on both phones, the newest winning", [a.oneoffs.one, a.oneoffs.one.v.who, a.oneoffs.one.v.minutes], [b2.oneoffs.one, "both", 25]);
+    start(); onPhone(b2, function () { S.removeOneoff("one"); }); onPhone(a, function () { S.setOneoffDone("one", true, "me"); }); converge(a, b2, cloud);
+    same("sync: a late tick does not bring back a removed job", [sees(a), sees(b2)], [[], []]);
+    start(); onPhone(a, function () { S.setOneoffDone("one", true, "me"); }); converge(a, b2, cloud); onPhone(b2, function () { S.setOneoffDone("one", false); }); converge(a, b2, cloud);
+    same("sync: unticking on the other phone reaches the first", [sees(a), sees(b2)], [["Clean the sinks"], ["Clean the sinks"]]);
+    var news = Merge.mergeDocInto(makeDoc(), { oneoffs: { x: { v: job("Mop"), ts: 1 } }, oneoffDone: { x: { v: { by: "anna", at: 2 }, ts: 2 } } });
+    same("sync: the other phone hears what was added and ticked", news.map(function (c) { return [c.kind, c.title, c.by].join(); }), ["oneoffAdd,Mop,me", "oneoffDone,Mop,anna"]);
+
+    // A phone still on the version before one-off jobs: its Store keeps only the sections it knows, its merge
+    // ignores the rest, and it sends only the fields it knows. Shown here by leaving the new sections out.
+    function oldPhone(doc) {
+      var kept = {};
+      ["settings", "overrides", "officeDays", "customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought"].forEach(function (k) { if (doc[k]) kept[k] = doc[k]; });
+      return kept;
+    }
+    function oldRound(device, cloud) {
+      var cut = Merge.FIELD_SECTIONS.splice(Merge.FIELD_SECTIONS.indexOf("oneoffs"), 2);
+      try {
+        Merge.mergeDocInto(device, oldPhone(cloud));
+        applyUpdate(cloud, Merge.newerFields(device, oldPhone(cloud)));
+      } finally { Array.prototype.push.apply(Merge.FIELD_SECTIONS, cut); }
+    }
+    a = makeDoc(); var old = oldPhone(makeDoc()); cloud = {};
+    a.oneoffs = { one: { v: job("Clean the fridge"), ts: 10 } }; a.oneoffDone = { one: { v: { by: "me", at: 11, pts: 2, owner: "both", day: "2026-12-23" }, ts: 11 } };
+    syncRound(a, cloud);
+    old.overrides["20261221|kitchen-reset"] = { done: { v: true, by: "anna", at: 20, ts: 20 } };
+    old.shopping = { s: { v: { text: "Milk", at: 1, by: "anna" }, ts: 20 } };
+    oldRound(old, cloud); oldRound(old, cloud);
+    assert("old phone: its ticks still reach the shared copy", cloud.overrides["20261221|kitchen-reset"].done.v && cloud.shopping.s.v.text === "Milk");
+    same("old phone: it never removes or changes the one-off jobs", [cloud.oneoffs.one.v.title, cloud.oneoffDone.one.v.by, old.oneoffs, old.oneoffDone], ["Clean the fridge", "me", undefined, undefined]);
+    syncRound(a, cloud);
+    same("old phone: and the new phone gets its ticks, keeping its own jobs", [a.overrides["20261221|kitchen-reset"].done.by, sees(a)], ["anna", ["x Clean the fridge"]]);
+    var fresh = makeDoc(); syncRound(fresh, cloud);
+    same("new phone: one starting from an old-shaped copy takes in the jobs", sees(fresh), ["x Clean the fridge"]);
+    same("new phone: it sends only one-off fields it changed, never the whole section",
+      Object.keys((function () { onPhone(a, function () { S.addOneoff({ title: "Hoover" }, "me"); }); return Merge.newerFields(a, cloud); })()).map(function (k) { return k.split("/")[0]; }), ["oneoffs"]);
+    var n = RooHQ.Store.normalize({ settings: {}, overrides: {}, oneoffs: { q: { v: job("Q"), ts: 1 } } });
+    same("normalize: keeps one-off jobs, and an old copy gains empty sections", [n.oneoffs.q.v.title, Object.keys(RooHQ.Store.normalize({}).oneoffDone).length], ["Q", 0]);
+    S.save();
+  })();
+
   // ============ Edit chore form ============
   // Runs index.html, store.js and app.js on a separate page with storage of its own and no sync, so the plan
   // saved on this device is never read or changed. Browsers only allow this through a server, not from a file.
@@ -744,7 +868,7 @@
       var S = win.RooHQ.Store;
       var who = page.getElementById("choreWho");
       return {
-        page: page, who: who,
+        page: page, who: who, S: S,
         edit: function (key) { page.querySelector('.edit-btn[data-key="' + key + '"]').click(); },
         save: function () { page.getElementById("saveChoreBtn").click(); },
         choices: function () { return [].map.call(who.options, function (o) { return o.text; }).join(", "); },
@@ -787,6 +911,43 @@
     app.page.getElementById("addChoreBtn").click();
     eq("form: a new chore offers the same three choices", app.choices(), "Both, Alex, Anna");
     eq("form: a new chore opens on Both", app.who.value, "both");
+
+    // One-off jobs, added from the same ＋ button.
+    app = openApp();
+    var P = app.page, S2 = app.S, $p = function (id) { return P.getElementById(id); };
+    $p("addChoreBtn").click();
+    $p("choreTitle").value = "Clean the fridge";
+    P.querySelector('#choreKindRow [data-kind="once"]').click();
+    same("form: Just once moves to the one-off form and keeps the words",
+      [$p("choreSheet").hidden, $p("oneoffSheet").hidden, $p("oneoffTitle").value, $p("oneoffWho").value], [true, false, "Clean the fridge", "both"]);
+    $p("oneoffWho").value = "anna";
+    $p("oneoffMinutes").value = "25";
+    $p("saveOneoffBtn").click();
+    var made = S2.getOneoffs();
+    same("form: a one-off job with no day is saved", [made.length, made[0] && made[0].title, made[0] && made[0].who, made[0] && made[0].minutes, made[0] && made[0].due, $p("oneoffSheet").hidden],
+      [1, "Clean the fridge", "anna", 25, null, true]);
+    var todayHead = $p("day-" + Logic.dayIndexOf(new Date())), heads = [].slice.call(P.querySelectorAll(".day-head"));
+    var nextHead = heads[heads.indexOf(todayHead) + 1], card = P.querySelector(".chore.oneoff");
+    assert("form: it shows on today, under One-off jobs", !!card && !!(todayHead.compareDocumentPosition(card) & 4) && (!nextHead || !!(card.compareDocumentPosition(nextHead) & 4)) &&
+      card.parentNode.previousElementSibling.textContent === "One-off jobs");
+    P.querySelector('.oneoff [data-act="oneoff-done"]').click();
+    same("form: ticking it saves who did it, and the card shows it done", [S2.getOneoffs()[0].done, S2.getOneoffs()[0].doneBy, !!P.querySelector(".chore.oneoff.done")], [true, "me", true]);
+    P.querySelector('.oneoff [data-act="oneoff-who"][data-role="both"]').click();
+    eq("form: who does it can be changed on the card", S2.getOneoffs()[0].who, "both");
+    P.querySelector('.oneoff [data-act="oneoff-edit"]').click();
+    same("form: editing opens the job as saved", [$p("oneoffSheetTitle").textContent, $p("oneoffTitle").value, $p("oneoffMinutes").value, $p("oneoffKindRow").hidden, $p("deleteOneoffBtn").hidden],
+      ["Edit one-off job", "Clean the fridge", "25", true, false]);
+    $p("oneoffDue").value = "2027-01-04";
+    $p("oneoffNotes").value = "Shelves too";
+    $p("saveOneoffBtn").click();
+    same("form: a day and a note can be added", [S2.getOneoffs().length, S2.getOneoffs()[0].due, S2.getOneoffs()[0].notes, S2.getOneoffs()[0].done], [1, "2027-01-04", "Shelves too", true]);
+    $p("addChoreBtn").click();
+    P.querySelector('#choreKindRow [data-kind="once"]').click();
+    $p("oneoffTitle").value = "Wash the skirting boards";
+    P.querySelector('#oneoffKindRow [data-kind="repeat"]').click();
+    same("form: Repeats goes back to the chore form, keeping the words", [$p("oneoffSheet").hidden, $p("choreSheet").hidden, $p("choreTitle").value, $p("choreKindRow").hidden], [true, false, "Wash the skirting boards", false]);
+    app.edit("kitchen-reset");
+    eq("form: editing a chore has no Just once choice", $p("choreKindRow").hidden, true);
   })();
 
   // ---- report ----

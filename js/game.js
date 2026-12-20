@@ -38,6 +38,7 @@ window.RooHQ = window.RooHQ || {};
   //  opts.prefix   — only instance ids starting with "<prefix>|" (a week stamp), or all if absent
   //  opts.ptsOf(id)      — points for an old done field that has no `pts`
   //  opts.assigneeOf(id) — assignee for an old done field that has no `owner`
+  //  opts.oneoffDone     — the doc's `oneoffDone` section, to add the points of ticked one-off jobs
   // Returns { me, anna, team } — `team` counts each done chore once.
   function tally(overrides, opts) {
     opts = opts || {};
@@ -52,6 +53,30 @@ window.RooHQ = window.RooHQ || {};
       var pts = (typeof d.pts === "number") ? d.pts : (opts.ptsOf ? opts.ptsOf(id) : points());
       var who = creditFor(d, d.owner || (opts.assigneeOf ? opts.assigneeOf(id) : null));
       who.forEach(function (p) { out[p] += pts; });
+      out.team += pts;
+    });
+    if (opts.oneoffDone) {
+      var o = oneoffTally(opts.oneoffDone, opts.prefix);
+      out.me += o.me; out.anna += o.anna; out.team += o.team;
+    }
+    return out;
+  }
+
+  // Points from ticked one-off jobs (id -> { v: { by, at, pts, owner, day } | null, ts }). A tick counts in the
+  // week of the day it was made, and not before Seed.START. `prefix` is a week's Monday stamp, or all weeks if absent.
+  // One-off jobs are never part of a streak or the team target.
+  function oneoffTally(done, prefix) {
+    var out = { me: 0, anna: 0, team: 0 };
+    Object.keys(done || {}).forEach(function (id) {
+      var d = done[id] && done[id].v;
+      if (!d || typeof d !== "object") return;
+      var day = Logic.validIsoDay(d.day) || (Number(d.at) > 0 ? Logic.isoDay(new Date(Number(d.at))) : null);
+      if (!day) return;
+      var st = day.replace(/-/g, "");
+      if (!started(st)) return;
+      if (prefix && Logic.stamp(Logic.mondayStart(Logic.dateFromStamp(st))) !== prefix) return;
+      var pts = (typeof d.pts === "number" && d.pts >= 0) ? d.pts : points();
+      creditFor({ v: true, by: d.by, owner: d.owner }, null).forEach(function (p) { out[p] += pts; });
       out.team += pts;
     });
     return out;
@@ -188,6 +213,7 @@ window.RooHQ = window.RooHQ || {};
     creditFor: creditFor,
     started: started,
     tally: tally,
+    oneoffTally: oneoffTally,
     coreFor: coreFor,
     dayKept: dayKept,
     streak: streak,
