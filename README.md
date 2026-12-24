@@ -20,12 +20,12 @@ No build step, no app store, no Xcode. Just static files + a free Firebase proje
 
 - **This week's plan**, grouped by day (Mon–Sun), opening on **today**.
 - **One-tap swapping** — tap **Me / Anna / Both** on any chore to reassign it for that week.
-- **Mowing is locked to Anna** (Me's grass allergy) — shown with a 🔒 and can't be swapped.
+- **Grass edging is locked to Anna** — shown with a 🔒 and can't be swapped.
 - **Tick to complete**, with per-day and per-week progress that **resets each week**.
 - **Office-day flag** (💼) — mark a day Anna is at the office (08:00 to 18:00). Monday to Thursday it
   reminds you Roo is with Anna's mum (or she comes over); on Friday Alex is home, so Roo is covered.
   Any of Anna's Roo-care before 18:00 that day moves to Alex at 17:30, unless one of you swapped it by hand.
-- **Seasonal mow toggle** — hide the mow out of season; it stops counting toward progress.
+- **Grass jobs in season** (Settings) — hide grass edging out of season; it stops counting toward progress.
 - **Filter** — All / Me / Anna chips to see just your chores (Both counts for each of you).
 - **Live sync** between two phones via a shared **household code** (Firebase), with a little
   "what just changed" toast when the other phone makes a move.
@@ -48,20 +48,23 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   person gets the credit for ticks from this phone. Only stored on the phone, never synced.
 - **Start date.** Points, streaks and levels begin on Monday 21 December 2026 (`START` in `js/seed.js`). Ticks made before
   it are kept and still show who fed Roo, but score nothing.
-- **Scoreboard** (top of the screen): this week's points, streak and level for each of you, plus a
+- **Scoreboard** (top of the list): this week's points, streak and level for each of you, plus a
   team bar. **Streak** = days in a row with every one of your core jobs done (today counts once it's
   complete and never breaks the run while it's in progress). **Level** = one level per 250 lifetime
   points. The **team bar** fills with both your points against the total points of the week's core jobs;
-  when it's full the week's team reward is unlocked.
+  when it's full the week's team reward is unlocked. Scroll down and the scoreboard folds into one thin line under
+  Roo's meals: points, streaks and how full the team bar is. Tap either to open the rewards.
+- **Changing the plan keeps streaks.** A new job starts on the day it is added. An edit that asks for more (marked
+  core, another day, more often, someone else) counts from the day it is made, so days already kept stay kept.
 - **Rewards** (tap the scoreboard): pick the team reward you're playing for this week, spend your own
   points on personal rewards (with a confirm step), see what's been redeemed and mark rewards as given.
   The other phone gets a note, e.g. "Alex redeemed: Pick the film". Rewards can be renamed, re-priced,
-  removed or added, and all of it syncs.
+  removed or added, and all of it syncs. Adding or removing a team reward leaves this week's goal as it is.
 - **Has Roo been fed?** A line at the top shows today's breakfast and dinner: who ticked it and when, or that it
   isn't ticked yet. It is the same on both phones.
 
 - **Shopping list** (🛒): one list for the house. Type an item and press return, and the box is ready for the next.
-  Tick what has been bought, tap an item to change it, or press × to remove it. Adding something bought before puts
+  Tick what has been bought, tap an item to change it, or press × to remove it (**Undo** brings it back). Adding something bought before puts
   it back on the list. It is the same on both phones. Ticks are kept apart from the words, so one person can tick
   an item while the other is changing it. If both change the words, the newest wins.
 - **One-off jobs** (＋, then **Just once**): a job done once, with a day if it has one, who does it, the minutes and a
@@ -155,6 +158,18 @@ That's it — you're both on one live plan. Swap a chore on one phone and it app
 a second or two. Offline edits on either phone reconcile automatically when you're back online
 (each change is timestamped, so the most recent edit to a given chore wins).
 
+The chip at the top says how it stands:
+
+| Chip | Meaning |
+| --- | --- |
+| Synced | Connected, and everything from this phone has been sent |
+| Syncing… | Connecting, or sending a change |
+| Offline | No connection. Changes are kept on the phone and sent later |
+| Sync off | The household code or the database turned it down. Tap it to see what is wrong |
+| Local | No household code on this phone |
+
+A code cannot have any of `. # $ [ ] /` in it.
+
 ---
 
 ## How it's built
@@ -166,10 +181,12 @@ roo-hq-web/
 ├─ index.html              app shell
 ├─ styles.css              warm palette, light/dark, mobile-first
 ├─ manifest.webmanifest    installable PWA
-├─ service-worker.js       offline cache (stale-while-revalidate)
+├─ service-worker.js       keeps the app's files, one complete version at a time
 ├─ firebase.rules.json     database security rules to paste into Firebase
 ├─ serve.ps1               optional local static server (no Node/Python needed)
 ├─ icons/                  paw app icons
+├─ tests.html              the tests, in a browser
+├─ tools/                  test.mjs runs every test; the rest are its parts
 └─ js/
    ├─ seed.js              the plan: chore templates with minutes/core/time/days, rewards, bins, rules
    ├─ logic.js             week maths, generation, days/times, bin colours, swap rules
@@ -178,8 +195,21 @@ roo-hq-web/
    ├─ store.js             local-first state — per-chore overrides + settings, timestamped
    ├─ sync.js              Firebase Realtime Database sync (household code, merge-by-timestamp)
    ├─ firebase-config.js   ← paste your Firebase config here
-   └─ app.js               rendering + all interactions
+   ├─ app.js               rendering + all interactions
+   └─ tests.js             the tests of the shared files and the forms
 ```
+
+`firebase-config.js`, `seed.js`, `logic.js`, `game.js`, `merge.js` and `store.js` are shared: the phone app and the
+voice connector copy them unchanged. They never touch the page or start timers. A server whose clock is not on UK
+time gives the store the date with `Store.setToday(function () { return aDate; })`.
+
+**Syncing.** `sync.js` fetches the Firebase scripts once the app is up, and tries again if they don't come. It gives
+Firebase nothing until the shared copy has been read on this connection, then sends only fields that are newer here.
+When a connection drops, that connection and anything it was holding are thrown away; the changes are safe in the
+store and go out, if still the newest, after the next read.
+
+**Drawing.** `app.js` builds the page as text and `draw()` changes only the parts that differ, so the focus, half-typed
+words and the place in the list survive a change from the other phone.
 
 **The clever bit:** both phones generate the same base plan from the seed, so we only ever sync the
 *differences* — who a chore is assigned to, whether it's done, names, season, office days, rewards,
@@ -188,12 +218,20 @@ clean merges, no accounts needed. Older copies of the app simply ignore the game
 
 ## Tests
 
-Open **`tests.html`** in any browser. The Edit chore form tests also need the local server (`serve.ps1`), because
+```
+node tools/test.mjs
+```
+
+runs everything in a few seconds: the tests below, the syncing on two phones with a stand-in for Firebase, the service
+worker, and the page itself in Edge or Chrome (hidden). Nothing to install, and nothing connects to a real household.
+
+Or open **`tests.html`** in any browser for the first part. The Edit chore form tests also need the local server (`serve.ps1`), because
 browsers don't let a page opened from a file read the app's other files. The page says so if they did not run. It runs the logic tests (week generation, owners, the locked
 mow, "alternate", seasonal hide, days and times, bin colours, points, credit, streaks, team target,
 rewards and balances) **and a two-device sync simulation** — two phones plus a shared
 "cloud" exchanging diffs — covering propagation, concurrent edits, same-field conflicts, offline
-edits, no-clobber, and the reward/team-goal/redemption sections with deletes and conflicts. All green means the sync engine is correct before you even wire up Firebase.
+edits, no-clobber, and the reward/team-goal/redemption sections with deletes and conflicts. It uses storage of its own,
+so the plan saved at that address is never touched.
 
 ---
 
@@ -213,8 +251,9 @@ plan without sync.
   `firebase.rules.json`).
 - **iOS web notifications** are limited, so reminders aren't built in here (the native app has them).
   Adding the app to your home screen gives you the full-screen, offline experience.
-- **Updating a hosted version:** the service worker serves the cached app first and refreshes in the
-  background, so changes appear on the next open. To force an immediate update, bump `CACHE` in
-  `service-worker.js`.
+- **Updating a hosted version:** change the number in `CACHE` in `service-worker.js` with **every** change, or phones
+  keep the version they have. A phone looks for a new version when the app opens, and on coming back to it at most
+  once an hour. It fetches the whole new set in the background and moves on to it by itself when nothing has been
+  touched and nothing is open, otherwise the next time the app opens. Old and new files are never mixed.
 
 🐾 *Life HQ — a calm weekly plan for two, and one very good dog.*
