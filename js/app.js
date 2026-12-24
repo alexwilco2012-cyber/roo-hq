@@ -720,7 +720,8 @@ window.RooHQ = window.RooHQ || {};
 
     els.connectBtn.addEventListener("click", function () {
       var code = (els.householdCode.value || "").trim();
-      if (!code) { setSyncStatus("Enter a household code first.", "err"); return; }
+      var wrong = Sync.codeProblem ? Sync.codeProblem(code) : code ? "" : "Enter a household code first.";
+      if (wrong) { setSyncStatus(wrong, "err"); return; }
       Sync.connect(code);
     });
     els.disconnectBtn.addEventListener("click", function () { Sync.disconnect(); refreshSyncUI(); });
@@ -787,7 +788,8 @@ window.RooHQ = window.RooHQ || {};
       var s = Sync.status();
       if (s === "connected") setSyncStatus("Connected. Both phones share one live plan.", "ok");
       else if (s === "connecting") setSyncStatus("Connecting…", "");
-      else if (s === "error") setSyncStatus("Couldn't connect. Check your internet connection.", "err");
+      else if (s === "offline") setSyncStatus("Offline: changes are kept and sent later.", "");
+      else if (s === "error") setSyncStatus((Sync.codeProblem && Sync.codeProblem(Sync.currentCode())) || "Couldn't connect. Check the household code.", "err");
       else setSyncStatus("Ready. Enter a household code and Connect.", "");
     }
   }
@@ -797,9 +799,10 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function onSyncStatus(status) {
-    var chip = els.syncChip;
-    chip.className = "sync-chip " + (status === "connected" ? "connected" : status === "connecting" ? "connecting" : status === "error" ? "error" : "");
-    els.syncLabel.textContent = status === "connected" ? "Synced" : status === "connecting" ? "Syncing…" : status === "error" ? "Sync off" : "Local";
+    var words = { connected: "Synced", connecting: "Syncing…", offline: "Offline", error: "Sync off" }[status] || "Local";
+    els.syncChip.className = "sync-chip " + status;
+    els.syncChip.setAttribute("aria-label", "Sync: " + (status === "offline" ? "offline, changes are kept and sent later" : words));
+    els.syncLabel.textContent = words;
     if (!els.settingsSheet.hidden) refreshSyncUI();
   }
 

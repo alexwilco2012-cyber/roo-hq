@@ -334,12 +334,9 @@
   </div>
 
   <!-- toast -->
-  <div id="toast" class="toast" hidden></div>
+  <div role="status"><div id="toast" class="toast" hidden></div></div>
 
-  <!-- Firebase (optional, for live sync). Fails gracefully when offline / unconfigured. -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-
+  <!-- js/sync.js fetches the Firebase scripts itself, once the app is up. -->
   <script src="js/firebase-config.js"></script>
   <script src="js/seed.js"></script>
   <script src="js/logic.js"></script>
