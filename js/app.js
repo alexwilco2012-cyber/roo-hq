@@ -37,6 +37,7 @@ window.RooHQ = window.RooHQ || {};
 
   // ---------- init ----------
   function init() {
+    setTimeout(keepUpToDate, 0);   // first, so a fault further down can still be put right by a new version
     // Always open on today rather than wherever the page was last scrolled.
     try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
     Store.load();
@@ -77,7 +78,6 @@ window.RooHQ = window.RooHQ || {};
     // Last, so nothing about the connection can stop the app from opening.
     Sync.init({ onStatus: onSyncStatus });
     Sync.autoConnect();
-    registerServiceWorker();
   }
 
   function redraw() {
@@ -98,6 +98,8 @@ window.RooHQ = window.RooHQ || {};
     var newDay = shownDay !== Logic.stamp(new Date());
     if (newDay && !openSheet()) lastStamp = null;   // open on today again
     redraw();
+    touched = false;
+    checkForNew();
   }
 
   function openSheet() { return document.querySelector(".sheet:not([hidden])"); }
@@ -1562,10 +1564,46 @@ window.RooHQ = window.RooHQ || {};
     action.run();
   }
 
-  function registerServiceWorker() {
-    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-      navigator.serviceWorker.register("service-worker.js").catch(function () {});
+  // ---------- new versions ----------
+  // The service worker fetches a new version as a whole and keeps it waiting. The page moves on to it by itself
+  // at a quiet moment: nothing touched since it was opened or came back, no sheet open, no message to answer.
+  // Otherwise the new version is there the next time the app opens.
+  var CHECK_MS = 3600000, RELOADED_KEY = "roohq.ui.reloadedAt";
+  var touched = false, checkForNew = function () {};
+
+  function keepUpToDate() {
+    if (!("serviceWorker" in navigator) || (location.protocol !== "https:" && location.hostname !== "localhost")) return;
+    var worker = navigator.serviceWorker, reg = null, checkedAt = Date.now();
+    var hadOne = !!worker.controller, switched = false;
+
+    function moveOn() {
+      if (touched || openSheet() || toastAction) return;
+      if (!switched) { if (hadOne && reg && reg.waiting) reg.waiting.postMessage("switch"); return; }
+      try {   // whatever goes wrong, never reload over and over
+        if (Date.now() - (+sessionStorage.getItem(RELOADED_KEY) || 0) < 60000) return;
+        sessionStorage.setItem(RELOADED_KEY, Date.now());
+      } catch (e) { return; }
+      location.reload();
     }
+    function watch(w) { if (w) w.addEventListener("statechange", function () { if (w.state === "installed") moveOn(); }); }
+
+    ["pointerdown", "keydown"].forEach(function (name) { document.addEventListener(name, function () { touched = true; }, true); });
+    worker.addEventListener("controllerchange", function () {
+      if (hadOne) { switched = true; moveOn(); }
+      hadOne = true;   // the first one ever is this same version
+    });
+    worker.register("service-worker.js", { updateViaCache: "none" }).then(function (r) {
+      reg = r;
+      watch(r.installing);
+      r.addEventListener("updatefound", function () { watch(r.installing); });
+      moveOn();
+    }).catch(function () {});
+    checkForNew = function () {
+      moveOn();
+      if (!reg || Date.now() - checkedAt < CHECK_MS) return;
+      checkedAt = Date.now();
+      reg.update().catch(function () {});
+    };
   }
 
   RooHQ.App = { toast: toast };
