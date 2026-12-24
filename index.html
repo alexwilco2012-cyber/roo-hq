@@ -26,7 +26,7 @@
         <h1 class="brand">Life HQ <span aria-hidden="true">🏡</span></h1>
         <div class="topbar-actions">
           <button id="syncChip" class="sync-chip" type="button" aria-label="Sync status">
-            <span class="dot" id="syncDot"></span><span id="syncLabel">Local</span>
+            <span class="dot"></span><span id="syncLabel">Local</span>
           </button>
           <button id="shoppingBtn" class="icon-btn shop-btn" type="button" aria-label="Shopping list"><span aria-hidden="true">🛒</span><b id="shoppingCount" hidden></b></button>
           <button id="addChoreBtn" class="icon-btn" type="button" aria-label="Add a chore">＋</button>
@@ -43,13 +43,17 @@
         <button id="nextWeek" class="nav-btn" type="button" aria-label="Next week">›</button>
       </div>
 
-      <div id="scoreboard" class="scoreboard" role="button" tabindex="0" aria-label="Scoreboard. Open rewards"></div>
-
-      <div class="filters" id="filterRow" role="tablist" aria-label="Show chores for"></div>
+      <div id="rooDay" class="roo-day"></div>
     </header>
 
+    <!-- The scoreboard scrolls away with the list and uncovers the same in one thin line, which stays. -->
+    <div id="scoreLine" class="score-line" aria-hidden="true"></div>
+    <div id="scoreboard" class="scoreboard" role="button" tabindex="0" aria-label="Scoreboard. Open rewards"></div>
+
+    <div class="filters" id="filterRow" role="tablist" aria-label="Show chores for"></div>
+
     <!-- Days -->
-    <main id="days" class="days" aria-live="polite"></main>
+    <main id="days" class="days"></main>
 
     <footer class="foot">
       <span>Life HQ — a calm weekly plan for two, and one very good dog. 🐾</span>
@@ -129,7 +133,6 @@
         <section class="card-group">
           <h3>About</h3>
           <p class="hint" id="gymMe"></p>
-          <p class="hint" id="gymAnna"></p>
           <div class="row-btns">
             <button id="restoreBtn" class="btn ghost" type="button">Restore removed chores</button>
             <button id="resetBtn" class="btn ghost danger" type="button">Reset this device's changes</button>

@@ -12,7 +12,9 @@ window.RooHQ = window.RooHQ || {};
 
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var BONUS_KEY = "roohq.ui.bonusOpen";   // local only: which days have "Bonus jobs" expanded
-  var currentMonday;
+  var currentMonday;       // the week on screen
+  var realWeek = null;     // the stamp of the week it really was at the last draw
+  var shownDay = null;     // and of the day
   var choreMap = {};       // instanceID -> chore (current week)
   var oneoffMap = {};      // one-off job id -> job, as shown in the week on screen
   var lastStamp = null;    // to decide when to refocus "today"
@@ -26,7 +28,7 @@ window.RooHQ = window.RooHQ || {};
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function colorVar(role) { return "var(--" + (role === "both" ? "both" : role) + ")"; }
+  function colorVar(role) { return "var(--" + Logic.person(role) + ")"; }
   function initialOf(name, fallback) {
     var t = (name || "").trim();
     return t ? t.charAt(0).toUpperCase() : fallback;
@@ -38,7 +40,7 @@ window.RooHQ = window.RooHQ || {};
     // Always open on today rather than wherever the page was last scrolled.
     try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
     Store.load();
-    currentMonday = Logic.mondayStart(new Date());
+    followClock();
     cacheEls();
     wireTopbar();
     wireSettings();
@@ -50,33 +52,62 @@ window.RooHQ = window.RooHQ || {};
     wireWhoSheet();
 
     Store.onChange(function (ev) {
-      render();
-      if (!els.rewardsSheet.hidden && !editingInRewards()) renderRewards();
-      renderShopping();
+      if (ev && ev.source === "notSaved") {
+        toast("This device's storage is full, so changes may not be kept here.", 6000);
+        return;
+      }
+      redraw();
       if (ev && ev.source === "remote" && ev.announce) {
         var msg = describeChanges(ev.changes);
         if (msg) toast(msg);
       }
     });
 
-    Sync.init({ onStatus: onSyncStatus });
-    Sync.autoConnect();
-
-    render();
-    renderShopping();
+    redraw();
     if (!Store.phoneRole()) openWhoSheet();
     window.addEventListener("resize", measureTopbar);
-    // Phones keep the app open in the background, so redraw on return: "fed" must mean fed today.
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) render(); });
+    // Phones keep the app open in the background, so catch up with the clock on return, and once a minute.
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) cameBack(); });
+    setInterval(function () { if (!document.hidden) redraw(); }, 60000);
+    // The same app open in another window on this device has saved something.
+    window.addEventListener("storage", function (e) {
+      if (e.key === Store.DOC_KEY && e.newValue) Store.takeSaved(e.newValue);
+    });
+
+    // Last, so nothing about the connection can stop the app from opening.
+    Sync.init({ onStatus: onSyncStatus });
+    Sync.autoConnect();
     registerServiceWorker();
   }
 
+  function redraw() {
+    render();
+    if (!els.rewardsSheet.hidden) renderRewards();
+    renderShopping();
+  }
+
+  // When a new week starts, move on to it, unless another week was being looked at.
+  function followClock() {
+    var monday = Logic.mondayStart(new Date()), week = Logic.stamp(monday);
+    if (week === realWeek) return;
+    if (!currentMonday || Logic.stamp(currentMonday) === realWeek) currentMonday = monday;
+    realWeek = week;
+  }
+
+  function cameBack() {
+    var newDay = shownDay !== Logic.stamp(new Date());
+    if (newDay && !openSheet()) lastStamp = null;   // open on today again
+    redraw();
+  }
+
+  function openSheet() { return document.querySelector(".sheet:not([hidden])"); }
+
   function cacheEls() {
-    ["days", "weekRange", "weekSub", "scoreboard",
+    ["days", "weekRange", "weekSub", "rooDay", "scoreboard", "scoreLine",
      "filterRow", "prevWeek", "nextWeek", "weekLabelBtn", "settingsBtn", "syncChip", "syncLabel",
      "settingsSheet", "meName", "annaName", "meAvatar", "annaAvatar", "seasonToggle", "phoneRoleRow",
      "householdCode", "connectBtn", "disconnectBtn", "randomCodeBtn", "syncStatus", "firebaseHint",
-     "exportBtn", "importBtn", "importFile", "resetBtn", "rulesList", "gymMe", "gymAnna", "toast",
+     "exportBtn", "importBtn", "importFile", "resetBtn", "rulesList", "gymMe", "toast",
      "addChoreBtn", "choreSheet", "choreSheetTitle", "choreTitle", "choreCategory", "choreSchedule",
      "choreDay", "choreDayRow", "choreDaysRow", "choreDays", "choreClock", "choreClockHint", "choreMinutes", "chorePtsHint",
      "choreCore", "choreTime", "choreWho", "choreNotes", "saveChoreBtn", "deleteChoreBtn",
@@ -134,7 +165,7 @@ window.RooHQ = window.RooHQ || {};
   // Assignee for an instance id (override, else the generated owner).
   function assigneeOfId(id) {
     var o = Store.getDoc().overrides[id];
-    if (o && o.assignee && typeof o.assignee.v === "string") return o.assignee.v;
+    if (o && o.assignee && typeof o.assignee.v === "string") return Logic.person(o.assignee.v);
     var st = (id || "").split("|")[0];
     if (!/^\d{8}$/.test(st)) return null;
     var list = generated(Logic.dateFromStamp(st));
@@ -179,8 +210,65 @@ window.RooHQ = window.RooHQ || {};
     };
   }
 
+  // ---------- drawing ----------
+  // Changes what `el` shows into `html`, touching only the parts that differ. Everything else stays the same
+  // element, so the focus, half-typed words and running animations survive. `data-k` names a card or a row, so
+  // it is still the same one when others are added or taken away around it.
+  function draw(el, html) {
+    if (!el || el.drawn === html) return;
+    var focused = document.activeElement, want = document.createElement("div");
+    el.drawn = html;
+    want.innerHTML = html;
+    matchChildren(el, want);
+    // Moving an element takes the focus off it.
+    if (focused && focused !== document.activeElement && el.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  function keyOf(node) { return node.nodeType === 1 ? node.getAttribute("data-k") : null; }
+
+  function matchChildren(el, want) {
+    var wanted = {}, kept = {};
+    [].forEach.call(want.childNodes, function (n) { if (keyOf(n)) wanted[keyOf(n)] = true; });
+    [].slice.call(el.childNodes).forEach(function (n) {
+      var k = keyOf(n);
+      if (k && wanted[k]) kept[k] = n; else if (k) el.removeChild(n);
+    });
+    var at = el.firstChild;
+    [].slice.call(want.childNodes).forEach(function (n) {
+      var k = keyOf(n), have = k ? kept[k] : (at && !keyOf(at) && at.nodeName === n.nodeName ? at : null);
+      if (!have) { el.insertBefore(n, at); return; }
+      if (have === at) at = at.nextSibling; else el.insertBefore(have, at);
+      matchNode(have, n);
+    });
+    while (at) { var next = at.nextSibling; el.removeChild(at); at = next; }
+  }
+
+  function matchNode(have, want) {
+    if (have.nodeType !== 1) { if (have.nodeValue !== want.nodeValue) have.nodeValue = want.nodeValue; return; }
+    var box = have.nodeName === "INPUT" || have.nodeName === "TEXTAREA", typed = box && have.value !== have.defaultValue;
+    [].slice.call(have.attributes).forEach(function (a) { if (!want.hasAttribute(a.name)) have.removeAttribute(a.name); });
+    [].forEach.call(want.attributes, function (a) { if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value); });
+    matchChildren(have, want);
+    if (box && !typed) have.value = have.defaultValue;
+  }
+
+  // Runs `fn`, which redraws the days, and keeps the card at the top of the screen where it was.
+  function keepPlace(fn) {
+    var seen = [];
+    [].forEach.call(els.days.querySelectorAll(".day-head, .chore"), function (c) {
+      var r = c.getBoundingClientRect();
+      if (r.bottom > foldedHeight && r.top < window.innerHeight) seen.push({ el: c, top: r.top });
+    });
+    fn();
+    var still = seen.filter(function (s) { return els.days.contains(s.el); })[0];
+    var moved = still ? still.el.getBoundingClientRect().top - still.top : 0;
+    if (moved) window.scrollBy(0, moved);
+  }
+
   // ---------- render ----------
   function render() {
+    followClock();
+    shownDay = Logic.stamp(new Date());
     resetCaches();
     renderFilters();
 
@@ -224,14 +312,17 @@ window.RooHQ = window.RooHQ || {};
     days.forEach(function (di) {
       html += dayHTML(di, byDay[di], todayIdx === di, oneoffDays[di] || []);
     });
-    els.days.innerHTML = html;
+    keepPlace(function () { draw(els.days, html); });
     measureTopbar();
 
     // focus today when the week changes
     if (thisWeek && lastStamp !== Logic.stamp(currentMonday)) {
-      var el = $("day-" + todayIdx);
-      var first = !opened;   // jump straight to today on open; glide when coming back to this week
-      if (el) setTimeout(function () { el.scrollIntoView({ behavior: first ? "auto" : "smooth", block: "start" }); }, 60);
+      // The first day of the list is in view from the very top.
+      var el = days[0] === todayIdx ? document.querySelector(".app") : $("day-" + todayIdx);
+      var glide = opened && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      var go = function () { if (el) el.scrollIntoView({ behavior: glide ? "smooth" : "auto", block: "start" }); };
+      go();                              // jump on open, glide after
+      if (!opened) setTimeout(go, 60);   // and again once the page has settled to its width
     }
     opened = true;
     lastStamp = Logic.stamp(currentMonday);
@@ -243,10 +334,17 @@ window.RooHQ = window.RooHQ || {};
     return Logic.stamp(currentMonday) === Logic.stamp(Logic.mondayStart(new Date()));
   }
 
-  // Keep "scroll to today" clear of the sticky header, whatever its height.
+  // What stays at the top of the screen: the title, week and meals, then the folded scoreboard, then the filters.
+  // Each sticks under the one before, and "scroll to today" stops below them all, whatever their heights.
+  var headHeight = 0, foldedHeight = 0;
   function measureTopbar() {
-    var tb = document.querySelector(".topbar");
-    if (tb) document.documentElement.style.setProperty("--topbar-h", tb.offsetHeight + "px");
+    var tb = document.querySelector(".topbar"), root = document.documentElement.style;
+    if (!tb || !els.scoreLine) return;
+    var head = tb.offsetHeight, folded = head + els.scoreLine.offsetHeight + els.filterRow.offsetHeight;
+    if (head !== headHeight) root.setProperty("--head-h", head + "px");
+    if (folded !== foldedHeight) root.setProperty("--folded-h", folded + "px");
+    headHeight = head;
+    foldedHeight = folded;
   }
 
   function renderScoreboard(thisWeek) {
@@ -255,23 +353,21 @@ window.RooHQ = window.RooHQ || {};
     var life = lifetime();
     var team = teamInfo(currentMonday);
 
-    var h = "";
     // Has Roo been fed today, by whom and when? Ticks sync, so both phones show the same answer.
     var today = new Date(), todayIdx = Logic.dayIndexOf(today);
     var meals = Logic.mealStatus(weekChores(Logic.mondayStart(today)).filter(function (c) { return c.dayIndex === todayIdx; }),
       Store.doneInfo, clock(today));
-    if (meals.length) {
-      h += '<div class="roo-day"><span aria-hidden="true">🐾</span> ' + meals.map(function (m) {
-        var name = m.meal === "breakfast" ? "Breakfast" : "Dinner";
-        if (m.done) {
-          return '<span class="fed">' + name + " ✓" + (m.by ? " " + esc(Store.name(m.by)) : "") + (m.at ? " " + clock(new Date(m.at)) : "") + "</span>";
-        }
-        if (m.missing) return '<span class="late">no ' + m.meal + " card today</span>";
-        return m.late ? '<span class="late">' + name + " not ticked" + (m.due ? ", was due " + m.due : "") + "</span>" : name + (m.due ? " due " + m.due : " not ticked");
-      }).join(" · ") + "</div>";
-    }
+    draw(els.rooDay, '<span aria-hidden="true">🐾</span> ' + meals.map(function (m) {
+      var name = m.meal === "breakfast" ? "Breakfast" : "Dinner";
+      if (m.done) {
+        return '<span class="fed">' + name + " ✓" + (m.by ? " " + esc(Store.name(m.by)) : "") + (m.at ? " " + clock(new Date(m.at)) : "") + "</span>";
+      }
+      if (m.missing) return '<span class="late">no ' + m.meal + " card today</span>";
+      return m.late ? '<span class="late">' + name + " not ticked" + (m.due ? ", was due " + m.due : "") + "</span>" : name + (m.due ? " due " + m.due : " not ticked");
+    }).join(" · "));
 
-    h += '<div class="score-cards">';
+    // `line` is the same in one thin row, for when the list is scrolled.
+    var h = '<div class="score-cards">', line = "";
     Game.PEOPLE.forEach(function (p) {
       var lv = Game.level(life[p]);
       var st = streakOf(p);
@@ -283,12 +379,14 @@ window.RooHQ = window.RooHQ || {};
            "</span><span>Level " + lv.level + "</span></div>";
       h += '<div class="lvl-bar" title="' + lv.toNext + ' points to level ' + (lv.level + 1) + '"><div style="width:' + lv.pct + '%"></div></div>';
       h += "</div>";
+      line += '<span class="sl-who" style="--c:' + colorVar(p) + '"><b>' + esc(nm) + "</b><strong>" + wk[p] + '</strong><span class="sl-streak">🔥' + st + "</span></span>";
     });
     h += "</div>";
 
     if (!inGame()) {
-      els.scoreboard.innerHTML = h + '<div class="team"><div class="team-head"><span><b>' + startText() +
-        '</b></span><span class="link">Rewards ›</span></div></div>';
+      draw(els.scoreboard, h + '<div class="team"><div class="team-head"><span><b>' + startText() +
+        '</b></span><span class="link">Rewards ›</span></div></div>');
+      draw(els.scoreLine, '<span class="sl-start">' + startText() + '</span><span class="link">›</span>');
       return;
     }
     var pct = team.target ? Math.min(100, Math.round(team.total / team.target * 100)) : 0;
@@ -300,7 +398,9 @@ window.RooHQ = window.RooHQ || {};
          "<strong>" + team.total + "/" + team.target + '</strong><span class="link">Rewards ›</span></div>';
     h += '<div class="bar"><div class="bar-fill" style="width:' + pct + '%"></div></div>';
     h += "</div>";
-    els.scoreboard.innerHTML = h;
+    draw(els.scoreboard, h);
+    draw(els.scoreLine, line + '<span class="sl-team' + (team.full ? " full" : "") + '"><span class="bar"><span class="bar-fill" style="width:' + pct +
+      '%"></span></span><strong>' + (team.full ? "✓" : pct + "%") + '</strong></span><span class="link">›</span>');
   }
 
   function dayHTML(di, items, isToday, oneoffs) {
@@ -317,8 +417,8 @@ window.RooHQ = window.RooHQ || {};
     var officeOn = isWorkday && Store.isOfficeDay(ymd);
     var holiday = Store.getHoliday(Logic.isoDay(Logic.dateForDayIndex(currentMonday, di)));
 
-    var h = "";
-    h += '<div class="day-head" id="day-' + di + '">';
+    var h = '<section data-k="day' + di + '">';
+    h += '<div class="day-head" data-k="head" id="day-' + di + '">';
     h += '<div class="day-title"><b>' + Seed.DAY_FULL[di] + '</b><small>' + dayDateLabel(di) + '</small></div>';
     if (isToday) h += '<span class="today-pill">Today</span>';
     h += '<div class="day-spacer"></div>';
@@ -334,21 +434,21 @@ window.RooHQ = window.RooHQ || {};
     h += "</div>";
 
     if (holiday) {
-      h += '<div class="office-banner holiday-banner"><span class="ico">🎉</span><span>' + (holiday.name ? "<b>" + esc(holiday.name) + "</b> · " : "") +
+      h += '<div class="office-banner holiday-banner" data-k="holiday"><span class="ico">🎉</span><span>' + (holiday.name ? "<b>" + esc(holiday.name) + "</b> · " : "") +
            "Holiday: no house jobs. Roo's care and one-off jobs still show.</span></div>";
     }
     if (officeOn) {
-      h += '<div class="office-banner"><span class="ico">💼</span><span>' + esc(officeText(di)) + "</span></div>";
+      h += '<div class="office-banner" data-k="office"><span class="ico">💼</span><span>' + esc(officeText(di)) + "</span></div>";
     }
 
-    h += '<div class="section-label">' + (isToday ? "Today's core" : "Core jobs") + "</div>";
-    h += '<div class="day-chores">';
+    h += '<div class="section-label" data-k="core-label">' + (isToday ? "Today's core" : "Core jobs") + "</div>";
+    h += '<div class="day-chores" data-k="core">';
     if (!core.length) h += '<p class="none">No core jobs.</p>';
     core.forEach(function (c) { h += choreHTML(c); });
     h += "</div>";
 
     if (oneoffs && oneoffs.length) {
-      h += '<div class="section-label">One-off jobs</div><div class="day-chores">';
+      h += '<div class="section-label" data-k="oneoff-label">One-off jobs</div><div class="day-chores" data-k="oneoffs">';
       oneoffs.forEach(function (j) { h += oneoffHTML(j); });
       h += "</div>";
     }
@@ -360,17 +460,17 @@ window.RooHQ = window.RooHQ || {};
         if (Store.isDone(c.instanceID)) bonusDone++;
         else avail += Game.points(c.minutes);
       });
-      h += '<button class="bonus-toggle' + (open ? " open" : "") + '" data-act="bonus" data-ymd="' + ymd +
+      h += '<button class="bonus-toggle' + (open ? " open" : "") + '" data-k="bonus-toggle" data-act="bonus" data-ymd="' + ymd +
            '" aria-expanded="' + open + '"><span>Bonus jobs <span class="muted">· ' + bonus.length +
            (bonusDone ? " (" + bonusDone + " done)" : "") + '</span></span><span class="bonus-pts">' +
            (!avail ? "all done" : inGame() ? "+" + avail + " pts" : "") + '</span><span class="chev" aria-hidden="true">›</span></button>';
       if (open) {
-        h += '<div class="day-chores bonus">';
+        h += '<div class="day-chores bonus" data-k="bonus">';
         bonus.forEach(function (c) { h += choreHTML(c); });
         h += "</div>";
       }
     }
-    return h;
+    return h + "</section>";
   }
 
   // Office-day reminder (Anna at the office 08:00 to 18:00).
@@ -387,15 +487,15 @@ window.RooHQ = window.RooHQ || {};
     var pts = Game.points(c.minutes);
 
     var h = '<article class="chore ' + (done ? "done" : "") + (cat.rooCare ? " roo" : "") +
-            '" style="--owner:' + ownerCol + '">';
+            '" data-k="' + esc(c.instanceID) + '" style="--owner:' + ownerCol + '">';
 
     // Every chore can be edited or removed.
     h += '<button class="edit-btn" data-act="edit" data-key="' + esc(c.templateKey) +
-         '" aria-label="Edit chore">✏️</button>';
+         '" aria-label="Edit ' + esc(c.title) + '">✏️</button>';
 
     h += '<div class="chore-top">';
     h += '<button class="done-btn ' + (done ? "checked" : "") + '" data-act="done" data-id="' + esc(c.instanceID) +
-         '" aria-label="' + (done ? "Mark not done" : "Mark done") + '">' + (done ? "✓" : "○") + "</button>";
+         '" aria-label="' + (done ? "Mark not done: " : "Mark done: ") + esc(c.title) + '">' + (done ? "✓" : "○") + "</button>";
     h += '<div class="chore-main">';
     h += '<div class="chore-title">' + esc(c.title) + "</div>";
     var time = c.time || Seed.TIME_LABEL[c.timeOfDay];
@@ -418,7 +518,7 @@ window.RooHQ = window.RooHQ || {};
     } else {
       var nm = Store.name(assignee);
       h += '<button class="locked-chip" style="--owner:' + ownerCol + '" data-act="locked" data-id="' + esc(c.instanceID) + '">';
-      h += '<span class="av" style="background:' + ownerCol + '">' + initialOf(nm, "A") + "</span>";
+      h += '<span class="av" style="background:' + ownerCol + '">' + esc(initialOf(nm, "A")) + "</span>";
       h += esc(nm) + " 🔒</button>";
     }
 
@@ -429,11 +529,11 @@ window.RooHQ = window.RooHQ || {};
   // A one-off job's card: like a chore's, with the day it was due when that has passed.
   function oneoffHTML(j) {
     var ownerCol = colorVar(j.who), id = esc(j.id);
-    var h = '<article class="chore oneoff ' + (j.done ? "done" : "") + '" style="--owner:' + ownerCol + '">';
-    h += '<button class="edit-btn" data-act="oneoff-edit" data-id="' + id + '" aria-label="Edit one-off job">✏️</button>';
+    var h = '<article class="chore oneoff ' + (j.done ? "done" : "") + '" data-k="' + id + '" style="--owner:' + ownerCol + '">';
+    h += '<button class="edit-btn" data-act="oneoff-edit" data-id="' + id + '" aria-label="Edit ' + esc(j.title) + '">✏️</button>';
     h += '<div class="chore-top">';
     h += '<button class="done-btn ' + (j.done ? "checked" : "") + '" data-act="oneoff-done" data-id="' + id +
-         '" aria-label="' + (j.done ? "Mark not done" : "Mark done") + '">' + (j.done ? "✓" : "○") + "</button>";
+         '" aria-label="' + (j.done ? "Mark not done: " : "Mark done: ") + esc(j.title) + '">' + (j.done ? "✓" : "○") + "</button>";
     h += '<div class="chore-main">';
     h += '<div class="chore-title">' + esc(j.title) + "</div>";
     h += '<div class="chore-meta">' + (inGame() ? '<span class="pts" title="' + plural(j.pts, "point") + '">+' + j.pts + "</span>" : "") +
@@ -475,7 +575,9 @@ window.RooHQ = window.RooHQ || {};
     els.settingsBtn.addEventListener("click", openSettings);
     els.syncChip.addEventListener("click", openSettings);
     els.addChoreBtn.addEventListener("click", function () { openChoreForm(null); });
-    els.scoreboard.addEventListener("click", openRewards);
+    // Folded, the scoreboard is one thin line. With Roo's meals above it, that is tall enough to press.
+    [els.scoreboard, els.scoreLine, els.rooDay].forEach(function (el) { if (el) el.addEventListener("click", openRewards); });
+    els.toast.addEventListener("click", onToastClick);
     els.scoreboard.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRewards(); }
     });
@@ -496,11 +598,11 @@ window.RooHQ = window.RooHQ || {};
 
   function renderFilters() {
     var defs = [["all", "All"], ["me", Store.name("me")], ["anna", Store.name("anna")]];
-    els.filterRow.innerHTML = defs.map(function (d) {
+    draw(els.filterRow, defs.map(function (d) {
       var active = currentFilter === d[0];
       return '<button class="chip ' + (active ? "active" : "") + '" data-filter="' + d[0] +
              '" role="tab" aria-selected="' + active + '">' + esc(d[1]) + "</button>";
-    }).join("");
+    }).join(""));
   }
 
   // Build a short toast describing what just synced in from the other phone.
@@ -690,12 +792,12 @@ window.RooHQ = window.RooHQ || {};
 
   function renderPhoneRoleRow() {
     var role = Store.phoneRole();
-    els.phoneRoleRow.innerHTML = ["me", "anna"].map(function (r) {
+    draw(els.phoneRoleRow, ["me", "anna"].map(function (r) {
       var sel = role === r;
       return '<button class="seg ' + (sel ? "sel" : "") + '" type="button" style="--c:' + colorVar(r) +
              '" data-phone="' + r + '"' + (sel ? ' aria-pressed="true"' : "") + ">" +
              (sel ? '<span class="tick">✓</span>' : "") + esc(Store.name(r)) + "</button>";
-    }).join("");
+    }).join(""));
   }
 
   // ---------- settings ----------
@@ -733,7 +835,7 @@ window.RooHQ = window.RooHQ || {};
     els.importBtn.addEventListener("click", function () { els.importFile.click(); });
     els.importFile.addEventListener("change", importPlan);
     els.resetBtn.addEventListener("click", function () {
-      if (confirm("Clear this phone's swaps, ticks and settings? If it is connected, the shared plan changes too.")) {
+      if (confirm("Clear this phone's swaps, ticks and settings?")) {
         Store.reset();
         toast("Reset done.");
       }
@@ -755,7 +857,6 @@ window.RooHQ = window.RooHQ || {};
     renderPhoneRoleRow();
     renderRules();
     els.gymMe.textContent = "🏋️ " + Seed.GYM.note;
-    els.gymAnna.textContent = "";
     refreshSyncUI();
     els.settingsSheet.hidden = false;
   }
@@ -777,9 +878,9 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function refreshSyncUI() {
-    var connected = Sync.status() === "connected";
-    els.disconnectBtn.hidden = !connected && Sync.status() !== "connecting";
-    els.connectBtn.textContent = connected ? "Reconnect" : "Connect";
+    els.disconnectBtn.hidden = Sync.status() === "local";
+    els.connectBtn.textContent = Sync.status() === "connected" ? "Reconnect" : "Connect";
+    els.resetBtn.hidden = !!Sync.currentCode();   // while connected, everything cleared would come straight back
     if (!Sync.isConfigured()) {
       els.firebaseHint.textContent = "Sharing between phones is not set up. Everything stays on this phone.";
       setSyncStatus("On this phone only.", "");
@@ -835,8 +936,8 @@ window.RooHQ = window.RooHQ || {};
       if (!b) return;
       var act = b.getAttribute("data-shop"), id = b.getAttribute("data-id");
       if (act === "tick") Store.setShoppingDone(id, b.getAttribute("aria-checked") !== "true", Store.phoneRole());
-      else if (act === "remove") Store.removeShopping([id]);
-      else if (act === "clear") Store.removeShopping(Store.getShopping().filter(function (i) { return i.done; }).map(function (i) { return i.id; }));
+      else if (act === "remove") takeOffList([id]);
+      else if (act === "clear") takeOffList(Store.getShopping().filter(function (i) { return i.done; }).map(function (i) { return i.id; }));
       else if (act === "bought") { boughtOpen = !boughtOpen; renderShopping(); }
     });
     els.shoppingList.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.tagName === "TEXTAREA") { e.preventDefault(); e.target.blur(); } });
@@ -847,9 +948,21 @@ window.RooHQ = window.RooHQ || {};
       // The list is not redrawn until the press that took the focus away has landed, or that press would be lost.
       shopHold = true;
       // Only what was really changed here is saved, so looking at an item cannot undo the other phone's edit.
-      if (e.target.value !== e.target.defaultValue) Store.renameShopping(e.target.getAttribute("data-id"), e.target.value);
+      var id = e.target.getAttribute("data-id");
+      if (e.target.value !== e.target.defaultValue) { if (e.target.value.trim()) Store.renameShopping(id, e.target.value); else takeOffList([id]); }
       setTimeout(function () { shopHold = false; renderShopping(); }, 250);
     });
+  }
+
+  // Removes items, with a way back.
+  function takeOffList(ids) {
+    var gone = Store.getShopping().filter(function (i) { return ids.indexOf(i.id) >= 0; }).map(function (i) {
+      return { id: i.id, text: i.text, v: Store.getDoc().shopping[i.id].v };
+    });
+    if (!gone.length) return;
+    Store.removeShopping(ids);
+    toast(gone.length === 1 ? "Removed “" + shorten(gone[0].text) + "”." : "Removed " + gone.length + " items.", 7000,
+      { label: "Undo", run: function () { Store.restoreShopping(gone); } });
   }
 
   function addTyped() {
@@ -871,12 +984,12 @@ window.RooHQ = window.RooHQ || {};
            (boughtOpen ? '<button class="text-btn" type="button" data-shop="clear">Clear</button>' : "") + "</div>";
       if (boughtOpen) h += bought.map(shopRow).join("");
     }
-    els.shoppingList.innerHTML = h;
+    draw(els.shoppingList, h);
   }
 
   function shopRow(i) {
     var who = i.done ? i.doneBy : i.by, id = esc(i.id);
-    return '<div class="shop-row' + (i.done ? " bought" : "") + '"><button class="shop-tick" type="button" role="checkbox" data-shop="tick" data-id="' + id + '" aria-checked="' + i.done +
+    return '<div class="shop-row' + (i.done ? " bought" : "") + '" data-k="' + id + '"><button class="shop-tick" type="button" role="checkbox" data-shop="tick" data-id="' + id + '" aria-checked="' + i.done +
            '" aria-label="' + esc(i.text) + ', bought"><span>' + (i.done ? "✓" : "") + '</span></button><div class="shop-text" data-text="' + esc(i.text) + '"><textarea rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" data-id="' + id +
            '" aria-label="Change ' + esc(i.text) + '">' + esc(i.text) + "</textarea></div>" + (who && who !== Store.phoneRole() ? "<small>" + esc(Store.name(who)) + "</small>" : "") +
            '<button class="shop-x" type="button" data-shop="remove" data-id="' + id + '" aria-label="Remove ' + esc(i.text) + '">×</button></div>';
@@ -896,11 +1009,6 @@ window.RooHQ = window.RooHQ || {};
     els.rewardsSheet.hidden = false;
   }
   function closeRewards() { els.rewardsSheet.hidden = true; }
-
-  function editingInRewards() {
-    var a = document.activeElement;
-    return !!(a && els.rewardsBody.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT"));
-  }
 
   function renderRewards() {
     resetCaches();
@@ -943,7 +1051,7 @@ window.RooHQ = window.RooHQ || {};
     h += '<ul class="shop">';
     personalRewards().forEach(function (r) {
       var afford = role && bal[role] >= r.cost;
-      h += '<li class="shop-item">';
+      h += '<li class="shop-item" data-k="' + esc(r.key) + '">';
       h += '<div class="shop-main"><span class="shop-title">' + esc(r.title) + '</span><span class="cost">' + r.cost + " pts</span></div>";
       if (role && rewardsUI.confirmKey === r.key) {
         h += '<div class="confirm"><span>Spend ' + r.cost + " points on this?</span>" +
@@ -968,7 +1076,7 @@ window.RooHQ = window.RooHQ || {};
       // Synced values: never trust them as markup. Whitelist the role, force the cost to a number.
       var whoRole = (r.who === "me" || r.who === "anna") ? r.who : "both";
       var costNum = Number(r.cost) || 0;
-      h += '<li class="hist' + (r.fulfilled ? " given" : "") + '" style="--c:' + colorVar(whoRole) + '">';
+      h += '<li class="hist' + (r.fulfilled ? " given" : "") + '" data-k="' + esc(r.key) + '" style="--c:' + colorVar(whoRole) + '">';
       h += '<div class="hist-main"><b>' + esc(r.title) + "</b><small>" + esc(Store.name(r.who)) + " · " + costNum + " pts · " +
            fmtDate(new Date(r.at || 0)) + (r.fulfilled ? " · given" : "") + "</small></div>";
       if (!r.fulfilled) {
@@ -1001,19 +1109,19 @@ window.RooHQ = window.RooHQ || {};
     }
     h += "</section>";
 
-    els.rewardsBody.innerHTML = h;
+    draw(els.rewardsBody, h);
   }
 
   function rewardEditRow(r) {
-    return '<div class="reward-edit" data-key="' + esc(r.key) + '" data-kind="' + r.kind + '">' +
+    return '<div class="reward-edit" data-k="' + esc(r.key) + '" data-key="' + esc(r.key) + '" data-kind="' + r.kind + '">' +
       '<input type="text" class="rw-title" value="' + esc(r.title) + '" aria-label="Reward name" />' +
       (r.kind === "personal" ? '<input type="number" class="rw-cost" min="1" max="9999" inputmode="numeric" value="' + r.cost + '" aria-label="Cost in points" /><span class="pts-unit">pts</span>' : "") +
       '<button class="btn small" type="button" data-act="reward-save">Save</button>' +
-      '<button class="btn small ghost danger" type="button" data-act="reward-delete" aria-label="Remove reward">Remove</button></div>';
+      '<button class="btn small ghost danger" type="button" data-act="reward-delete" aria-label="Remove ' + esc(r.title) + '">Remove</button></div>';
   }
 
   function rewardAddRow(kind) {
-    return '<div class="reward-edit add" data-kind="' + kind + '">' +
+    return '<div class="reward-edit add" data-k="add-' + kind + '" data-kind="' + kind + '">' +
       '<input type="text" class="rw-title" placeholder="New ' + (kind === "team" ? "team" : "personal") + ' reward" aria-label="New reward name" />' +
       (kind === "personal" ? '<input type="number" class="rw-cost" min="1" max="9999" inputmode="numeric" value="50" aria-label="Cost in points" /><span class="pts-unit">pts</span>' : "") +
       '<button class="btn small primary" type="button" data-act="reward-add">Add</button></div>';
@@ -1073,6 +1181,7 @@ window.RooHQ = window.RooHQ || {};
       var addRow = btn.closest(".reward-edit");
       var nr = readRewardRow(addRow);
       if (!nr.title) { toast("Give the reward a name."); return; }
+      addRow.querySelectorAll("input").forEach(function (i) { i.value = i.defaultValue; });
       Store.setReward("rw-" + Date.now() + "-" + Math.floor(Math.random() * 1e6).toString(36), nr);
       toast("Reward added.");
     }
@@ -1266,8 +1375,9 @@ window.RooHQ = window.RooHQ || {};
     if (days && days.length < 7) tpl.days = days;
     var key = editingKey || ("custom-" + Date.now() + "-" + Math.floor(Math.random() * 1e6).toString(36));
     Store.setCustomTemplate(key, tpl);
+    var was = editingKey;
     closeChoreForm();
-    toast(editingKey ? "Chore updated." : "Chore added.");
+    toast(was ? "Chore updated." : "Chore added.");
   }
 
   function deleteChore() {
@@ -1427,13 +1537,29 @@ window.RooHQ = window.RooHQ || {};
     return w + "-" + n + "-" + Math.random().toString(36).slice(2, 6);
   }
 
-  var toastTimer = null;
-  function toast(msg, ms) {
+  // `action` (optional) is a button on the message: { label, run }. While it shows, a plain message waits its turn.
+  var toastTimer = null, toastAction = null, toastNext = null;
+  function toast(msg, ms, action) {
     if (!msg) return;
-    els.toast.textContent = msg;
+    if (toastAction && !action) { toastNext = [msg, ms]; return; }
+    toastAction = action || null;
+    els.toast.innerHTML = "<span>" + esc(msg) + "</span>" + (action ? '<button type="button">' + esc(action.label) + "</button>" : "");
     els.toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { els.toast.hidden = true; }, ms || 2400);
+    toastTimer = setTimeout(hideToast, ms || 2400);
+  }
+  function hideToast() {
+    var next = toastNext;
+    clearTimeout(toastTimer);
+    toastAction = toastNext = null;
+    els.toast.hidden = true;
+    if (next) toast(next[0], next[1]);
+  }
+  function onToastClick(e) {
+    var action = toastAction;
+    if (!action || !e.target.closest("button")) return;
+    hideToast();
+    action.run();
   }
 
   function registerServiceWorker() {
