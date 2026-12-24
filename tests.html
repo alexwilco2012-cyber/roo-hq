@@ -19,6 +19,17 @@
   <p>Pure-logic tests plus a two-device sync simulation. No Firebase needed.</p>
   <div id="out">Running…</div>
 
+  <script>
+    // Storage of its own, so running the tests never touches the plan saved at this address.
+    (function () {
+      var kept = {};
+      Object.defineProperty(window, "localStorage", { value: {
+        getItem: function (k) { return kept.hasOwnProperty(k) ? kept[k] : null; },
+        setItem: function (k, v) { kept[k] = String(v); },
+        removeItem: function (k) { delete kept[k]; }
+      } });
+    })();
+  </script>
   <script src="js/seed.js"></script>
   <script src="js/logic.js"></script>
   <script src="js/game.js"></script>

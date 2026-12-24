@@ -147,7 +147,7 @@ window.RooHQ = window.RooHQ || {};
   function weekTally(monday) { return Game.tally(Store.getDoc().overrides, tallyOpts(Logic.stamp(monday))); }
 
   function streakOf(person) {
-    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, 60, Store.isHoliday);
+    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, null, Store.isHoliday);
   }
 
   // Points and streaks begin on Seed.START. Before that the week on screen says so instead of scoring.

@@ -73,6 +73,9 @@ window.RooHQ = window.RooHQ || {};
     return ((dayIndex + parityValue) % 2 === 0) ? "me" : "anna";
   }
 
+  // Who a job is for, from saved data: "me", "anna" or "both". Anything else counts as both.
+  function person(role) { return role === "me" || role === "anna" ? role : "both"; }
+
   // A clock time "HH:MM", or null if missing or invalid.
   function validTime(t) {
     return (typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ? t : null;
@@ -216,7 +219,7 @@ window.RooHQ = window.RooHQ || {};
         : null;
       occurrenceDays(tpl, W).forEach(function (di) {
         var date = dateForDayIndex(monday, di);
-        // `startsOn` (yyyymmdd) holds a chore back until that date.
+        // `startsOn` (yyyymmdd) holds a chore back until that date. `since` only tells streaks from when it counts.
         if (tpl.startsOn && stamp(date) < String(tpl.startsOn)) return;
         // `byDay` gives one weekday its own time. It is still the
         // same chore with the same instance ids, so ticks and swaps saved for that day keep applying.
@@ -232,7 +235,8 @@ window.RooHQ = window.RooHQ || {};
           minutes: minutesOf(tpl),
           core: !!tpl.core,
           dayIndex: di,
-          assignee: rotated || resolveAssignee(tpl.defaultAssignee, di, p),
+          assignee: person(rotated || resolveAssignee(tpl.defaultAssignee, di, p)),
+          since: tpl.since ? String(tpl.since) : null,
           locked: !!tpl.locked,
           swappable: tpl.swappable !== false,
           seasonal: !!tpl.seasonal,
@@ -370,6 +374,7 @@ window.RooHQ = window.RooHQ || {};
     dateForDayIndex: dateForDayIndex,
     addWeeks: addWeeks,
     resolveAssignee: resolveAssignee,
+    person: person,
     validTime: validTime,
     validDays: validDays,
     ordering: ordering,

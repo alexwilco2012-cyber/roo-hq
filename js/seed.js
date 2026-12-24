@@ -9,10 +9,6 @@ window.RooHQ = window.RooHQ || {};
 (function (RooHQ) {
   "use strict";
 
-  var ROLES = {
-    me:   { key: "me",   defaultName: "Alex", initial: "A", color: "#2B4F8F" },
-    anna: { key: "anna", defaultName: "Anna", initial: "A", color: "#7A3F9E" }
-  };
   var SWAP_TARGETS = ["me", "anna", "both"];
 
   var CATEGORIES = {
@@ -160,7 +156,6 @@ window.RooHQ = window.RooHQ || {};
     grassAllergy: "Edging and grass cutting are always Anna's, because of Alex's grass allergy.",
     foodAndDishes: "Kitchen, dishes and cooking default to Alex. Anna takes most of the cleaning.",
     sharing: "Every chore is a one-tap swap, so trade freely week to week.",
-    mealPrep: "Sunday.",
     bins: "Bins are collected every Monday. Put the bin out on Sunday at 19:00. Black, blue and orange take turns.",
     points: "Every chore is worth points: one point per 5 minutes, at least 1. Core jobs keep your streak going. Bonus jobs add extra points."
   };
@@ -205,7 +200,6 @@ window.RooHQ = window.RooHQ || {};
   };
 
   RooHQ.Seed = {
-    ROLES: ROLES,
     SWAP_TARGETS: SWAP_TARGETS,
     CATEGORIES: CATEGORIES,
     TIME_ORDER: TIME_ORDER,

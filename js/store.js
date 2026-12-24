@@ -16,26 +16,42 @@ window.RooHQ = window.RooHQ || {};
 
   function now() { return Date.now(); }
 
+  // Today's date, which a change to the plan is marked with. It is this device's own, unless setToday is given
+  // a function that returns a Date: a server's clock can be on another day from the house's.
+  var todayFn = null;
+  function setToday(fn) { todayFn = fn || null; }
+  function today() { return (todayFn && todayFn()) || new Date(); }
+  function todayStamp() { return RooHQ.Logic.stamp(today()); }
+
+  // A field with a new value. Always later than the copy it replaces, so a phone whose clock is behind still
+  // wins when it changes something.
+  function newField(v, was) { return { v: v, ts: Math.max(now(), was && typeof was.ts === "number" ? was.ts + 1 : 0) }; }
+
+  // What each section holds. The list of them is Merge.FIELD_SECTIONS, plus the three written out in emptyDoc.
+  //  overrides:       instanceID -> { assignee:{v,ts}, done:{v,by,at,pts,owner,ts} }
+  //  officeDays:      yyyymmdd -> { v:bool, ts }
+  //  customTemplates: key -> { v: templateObject | null (deleted), ts }
+  //  templateEdits:   seed key -> { v: { ...patched fields, since?, deleted? }, ts }
+  //  rewards:         reward key -> { v: { kind, title, cost? } | null (deleted), ts }
+  //  teamGoals:       week stamp (Monday yyyymmdd) -> { v: team reward key, ts }
+  //  redemptions:     id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
+  //  shopping:        id -> { v: { text, at, by } | null (removed), ts }
+  //  bought:          the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
+  //  oneoffs:         id -> { v: { title, due: "YYYY-MM-DD" | null, who, minutes, notes, at, by } | null (removed), ts }
+  //  oneoffDone:      the same id -> { v: { by, at, pts, owner, day: "YYYY-MM-DD" } | null (not done), ts }
+  //  holidays:        "YYYY-MM-DD" -> { v: { by, at, name } | null (not a holiday), ts }
   function emptyDoc() {
-    return {
+    var d = {
       settings: {
         meName: { v: "Alex", ts: 0 },
         annaName: { v: "Anna", ts: 0 },
-        mowingInSeason: { v: true, ts: 0 }
+        mowingInSeason: { v: true, ts: 0 }        // also `since`, the day it was last switched on
       },
-      overrides: {},        // instanceID -> { assignee:{v,ts}, done:{v,by,at,ts} }
-      officeDays: {},       // yyyymmdd -> { v:bool, ts }
-      customTemplates: {},  // key -> { v: templateObject | null (deleted), ts }
-      templateEdits: {},    // seed key -> { v: { ...patched fields, deleted? }, ts }
-      rewards: {},          // reward key -> { v: { kind, title, cost? } | null (deleted), ts }
-      teamGoals: {},        // week stamp (Monday yyyymmdd) -> { v: team reward key, ts }
-      redemptions: {},      // id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
-      shopping: {},         // id -> { v: { text, at, by } | null (removed), ts }
-      bought: {},           // the same id -> { v: { by, at }, ts }, apart from the words so a tick and an edit can both land
-      oneoffs: {},          // id -> { v: { title, due: "YYYY-MM-DD" | null, who, minutes, notes, at, by } | null (removed), ts }
-      oneoffDone: {},       // the same id -> { v: { by, at, pts, owner, day: "YYYY-MM-DD" } | null (not done), ts }
-      holidays: {}          // "YYYY-MM-DD" -> { v: { by, at, name } | null (not a holiday), ts }
+      overrides: {},
+      officeDays: {}
     };
+    RooHQ.Merge.FIELD_SECTIONS.forEach(function (k) { d[k] = {}; });
+    return d;
   }
 
   var doc = emptyDoc();
@@ -61,18 +77,22 @@ window.RooHQ = window.RooHQ || {};
         }
       });
     }
-    if (d.overrides && typeof d.overrides === "object") base.overrides = d.overrides;
-    if (d.officeDays && typeof d.officeDays === "object") base.officeDays = d.officeDays;
-    if (d.customTemplates && typeof d.customTemplates === "object") base.customTemplates = d.customTemplates;
-    if (d.templateEdits && typeof d.templateEdits === "object") base.templateEdits = d.templateEdits;
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"].forEach(function (k) {
+    ["overrides", "officeDays"].concat(RooHQ.Merge.FIELD_SECTIONS).forEach(function (k) {
       if (d[k] && typeof d[k] === "object") base[k] = d[k];
     });
     return base;
   }
 
   function save() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(doc)); } catch (e) {}
+    try { localStorage.setItem(LS_KEY, JSON.stringify(doc)); } catch (e) { notSaved(); }
+  }
+
+  // The device would not keep the plan, usually because its storage is full. Listeners are told once.
+  var toldNotSaved = false;
+  function notSaved() {
+    if (toldNotSaved) return;
+    toldNotSaved = true;
+    emit("notSaved", []);
   }
 
   function emit(source, patches, extra) {
@@ -96,8 +116,7 @@ window.RooHQ = window.RooHQ || {};
 
   function assigneeFor(chore) {
     var o = doc.overrides[chore.instanceID];
-    if (o && o.assignee && typeof o.assignee.v === "string") return o.assignee.v;
-    return chore.assignee;
+    return RooHQ.Logic.person(o && o.assignee && typeof o.assignee.v === "string" ? o.assignee.v : chore.assignee);
   }
 
   // True when someone swapped this instance by hand (that beats automatic rules like office days).
@@ -124,7 +143,7 @@ window.RooHQ = window.RooHQ || {};
   function setName(role, value) {
     var key = role === "me" ? "meName" : "annaName";
     var clean = (value || "").trim();
-    var field = { v: clean || (role === "me" ? "Alex" : "Anna"), ts: now() };
+    var field = newField(clean || (role === "me" ? "Alex" : "Anna"), doc.settings[key]);
     doc.settings[key] = field;
     save();
     var patches = [{ path: "settings/" + key, value: field }];
@@ -132,7 +151,9 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function setMowingInSeason(on) {
-    var field = { v: !!on, ts: now() };
+    var was = doc.settings.mowingInSeason, field = newField(!!on, was);
+    if (on && !was.v) field.since = todayStamp();   // seasonal jobs count from the day they are shown again
+    else if (was.since) field.since = was.since;
     doc.settings.mowingInSeason = field;
     save();
     emit("local", [{ path: "settings/mowingInSeason", value: field }]);
@@ -140,7 +161,7 @@ window.RooHQ = window.RooHQ || {};
 
   function setAssignee(instanceID, role) {
     var o = doc.overrides[instanceID] || (doc.overrides[instanceID] = {});
-    o.assignee = { v: role, ts: now() };
+    o.assignee = newField(role, o.assignee);
     save();
     emit("local", [{ path: "overrides/" + instanceID + "/assignee", value: o.assignee }]);
   }
@@ -149,7 +170,9 @@ window.RooHQ = window.RooHQ || {};
   // assigned to at the time, so lifetime totals don't depend on later template edits.
   function setDone(instanceID, done, by, extra) {
     var o = doc.overrides[instanceID] || (doc.overrides[instanceID] = {});
-    o.done = { v: !!done, by: done ? (by || null) : null, at: done ? now() : null, ts: now() };
+    o.done = newField(!!done, o.done);
+    o.done.by = done ? (by || null) : null;
+    o.done.at = done ? now() : null;
     if (done && extra) {
       if (typeof extra.pts === "number") o.done.pts = extra.pts;
       if (extra.owner) o.done.owner = extra.owner;
@@ -159,10 +182,41 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function setOfficeDay(ymd, on) {
-    var field = { v: !!on, ts: now() };
+    var field = newField(!!on, doc.officeDays[ymd]);
     doc.officeDays[ymd] = field;
     save();
     emit("local", [{ path: "officeDays/" + ymd, value: field }]);
+  }
+
+  // --- changing the plan -------------------------------------------------
+  // A change asks for more only from the day it is made. A new chore gets `startsOn`, and an edit that asks for
+  // more gets `since`, both that day (yyyymmdd). Streaks don't judge earlier days by it (see Game.streak).
+
+  // Every core day a template asks of someone over a year of weeks, which covers every cadence and rotation.
+  function coreDays(tpl) {
+    var Logic = RooHQ.Logic, out = {}, monday = Logic.mondayStart(today());
+    if (!tpl || !tpl.core) return out;
+    for (var w = 1; w <= 52; w++) {
+      Logic.generateWeek(Logic.addWeeks(monday, w), null, [tpl]).forEach(function (c) {
+        (c.assignee === "both" ? RooHQ.Game.PEOPLE : [c.assignee]).forEach(function (p) { out[w + "|" + c.dayIndex + "|" + p] = true; });
+      });
+    }
+    return out;
+  }
+  // Whether `tpl` asks someone for a core chore on a day when `was` (null when there was none) did not.
+  function asksMore(was, tpl) {
+    var before = coreDays(was);
+    return Object.keys(coreDays(tpl)).some(function (k) { return !before[k]; });
+  }
+
+  // Seasonal chores also count only from the day they were last shown again.
+  function withSeason(tpl) {
+    var since = doc.settings.mowingInSeason.since;
+    if (!tpl.seasonal || !since || String(tpl.since || "") >= since) return tpl;
+    var m = {};
+    for (var k in tpl) { if (tpl.hasOwnProperty(k)) m[k] = tpl[k]; }
+    m.since = since;
+    return m;
   }
 
   // --- custom chores (user-created, shared) ------------------------------
@@ -178,7 +232,7 @@ window.RooHQ = window.RooHQ || {};
         tpl.key = key;
         tpl.locked = false;
         tpl.swappable = true;
-        out.push(tpl);
+        out.push(withSeason(tpl));
       }
     });
     return out;
@@ -189,15 +243,22 @@ window.RooHQ = window.RooHQ || {};
     return f && f.v ? f.v : null;
   }
 
+  // Adds a chore, or replaces one. `tpl` need not carry the dates it counts from: they are kept, or set here.
   function setCustomTemplate(key, tpl) {
-    var field = { v: tpl, ts: now() };
+    if (!tpl) return deleteCustomTemplate(key);
+    var was = getCustomTemplate(key), v = {};
+    for (var k in tpl) { if (tpl.hasOwnProperty(k)) v[k] = tpl[k]; }
+    if (was) ["startsOn", "since"].forEach(function (d) { if (!v[d] && was[d]) v[d] = was[d]; });
+    if (!was && !v.startsOn) v.startsOn = todayStamp();
+    else if (asksMore(was, v)) v.since = todayStamp();
+    var field = newField(v, doc.customTemplates[key]);
     doc.customTemplates[key] = field;
     save();
     emit("local", [{ path: "customTemplates/" + key, value: field }]);
   }
 
   function deleteCustomTemplate(key) {
-    var field = { v: null, ts: now() };          // tombstone so the delete syncs
+    var field = newField(null, doc.customTemplates[key]);   // tombstone so the delete syncs
     doc.customTemplates[key] = field;
     save();
     emit("local", [{ path: "customTemplates/" + key, value: field }]);
@@ -211,43 +272,48 @@ window.RooHQ = window.RooHQ || {};
     return f && f.v ? f.v : null;
   }
 
+  // One seed template with its edit applied, or null when it was removed.
+  function withEdit(t, e) {
+    if (!t || (e && e.deleted)) return null;
+    if (!e) return t;
+    var m = {};
+    for (var k in t) { if (t.hasOwnProperty(k)) m[k] = t[k]; }
+    ["title", "category", "cadence", "dayIndex", "timeOfDay", "defaultAssignee", "notes", "slot",
+     "minutes", "core", "time", "days", "since"].forEach(function (f) {
+      if (e[f] !== undefined) m[f] = e[f];
+    });
+    if (e.defaultAssignee !== undefined) m.rotation = undefined; // manual owner overrides the rotation
+    if (e.title !== undefined) m.binColour = false;              // a typed title replaces the bin colour title
+    return m;
+  }
+
   // The seed templates with edits applied and removed ones dropped.
   function effectiveBaseTemplates() {
-    var Seed = RooHQ.Seed;
     var out = [];
-    Seed.TEMPLATES.forEach(function (t) {
-      var e = getTemplateEdit(t.key);
-      if (e && e.deleted) return;                 // user removed it
-      if (!e) { out.push(t); return; }
-      var m = {};
-      for (var k in t) { if (t.hasOwnProperty(k)) m[k] = t[k]; }
-      ["title", "category", "cadence", "dayIndex", "timeOfDay", "defaultAssignee", "notes", "slot",
-       "minutes", "core", "time", "days"].forEach(function (f) {
-        if (e[f] !== undefined) m[f] = e[f];
-      });
-      if (e.defaultAssignee !== undefined) m.rotation = undefined; // manual owner overrides the rotation
-      if (e.title !== undefined) m.binColour = false;              // a typed title replaces the bin colour title
-      out.push(m);
+    RooHQ.Seed.TEMPLATES.forEach(function (t) {
+      var m = withEdit(t, getTemplateEdit(t.key));
+      if (m) out.push(withSeason(m));
     });
     return out;
   }
+  function seedTemplate(key) { return RooHQ.Seed.TEMPLATES.filter(function (t) { return t.key === key; })[0] || null; }
 
   // Effective template for a key (seed-with-edits or custom).
   function getEffectiveTemplate(key) {
     if (key.indexOf("custom-") === 0) return getCustomTemplate(key);
     var arr = effectiveBaseTemplates();
     for (var i = 0; i < arr.length; i++) { if (arr[i].key === key) return arr[i]; }
-    var s = RooHQ.Seed.TEMPLATES.filter(function (t) { return t.key === key; })[0];
-    return s || null;
+    return seedTemplate(key);
   }
 
   // Merge `patch` into the stored edit for a seed key (cumulative).
   function setTemplateEdit(key, patch) {
-    var prev = (doc.templateEdits[key] && doc.templateEdits[key].v) || {};
+    var prev = getTemplateEdit(key) || {}, seed = seedTemplate(key);
     var merged = {};
     for (var a in prev) { if (prev.hasOwnProperty(a)) merged[a] = prev[a]; }
     for (var b in patch) { if (patch.hasOwnProperty(b)) merged[b] = patch[b]; }
-    var field = { v: merged, ts: now() };
+    if (asksMore(withEdit(seed, prev), withEdit(seed, merged))) merged.since = todayStamp();
+    var field = newField(merged, doc.templateEdits[key]);
     doc.templateEdits[key] = field;
     save();
     emit("local", [{ path: "templateEdits/" + key, value: field }]);
@@ -259,18 +325,19 @@ window.RooHQ = window.RooHQ || {};
 
   // Bring back any built-in chores that were removed (keeps other edits). Returns count.
   function restoreRemovedTemplates() {
-    var n = 0;
+    var patches = [];
     Object.keys(doc.templateEdits).forEach(function (key) {
       var f = doc.templateEdits[key];
       if (f && f.v && f.v.deleted) {
         var v = {};
         for (var k in f.v) { if (f.v.hasOwnProperty(k) && k !== "deleted") v[k] = f.v[k]; }
-        doc.templateEdits[key] = { v: v, ts: now() };
-        n++;
+        if (asksMore(null, withEdit(seedTemplate(key), v))) v.since = todayStamp();
+        doc.templateEdits[key] = newField(v, f);
+        patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
       }
     });
-    if (n) { save(); emit("local", docAsPatches()); }
-    return n;
+    if (patches.length) { save(); emit("local", patches); }
+    return patches.length;
   }
 
   // --- this phone (local only) -------------------------------------------
@@ -294,17 +361,26 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function setReward(key, reward) {
-    var field = { v: reward, ts: now() };
+    var patches = keepTeamGoal(key, reward), field = newField(reward, doc.rewards[key]);
     doc.rewards[key] = field;
     save();
-    emit("local", [{ path: "rewards/" + key, value: field }]);
+    emit("local", patches.concat({ path: "rewards/" + key, value: field }));
   }
 
-  function deleteReward(key) {
-    var field = { v: null, ts: now() };          // tombstone so the delete syncs
-    doc.rewards[key] = field;
-    save();
-    emit("local", [{ path: "rewards/" + key, value: field }]);
+  function deleteReward(key) { setReward(key, null); }   // null is a tombstone, so the delete syncs
+
+  // Team rewards take turns by week, so a longer or shorter list would change the one being played for now. Before
+  // one is added or removed, this week's is written down. It gets the lowest time there is, so a choice someone
+  // really made, on either phone, still wins over it.
+  function keepTeamGoal(key, reward) {
+    var Logic = RooHQ.Logic, teams = getRewards().filter(function (r) { return r.kind === "team"; });
+    var listed = teams.some(function (r) { return r.key === key; });
+    if (listed === !!(reward && reward.kind === "team")) return [];
+    var monday = Logic.mondayStart(today()), week = Logic.stamp(monday), was = doc.teamGoals[week];
+    var goal = RooHQ.Game.teamGoalFor(teams, teamGoalKey(week), Logic.weekIndex(monday));
+    if (!goal || goal.key === key || goal.key === teamGoalKey(week)) return [];
+    doc.teamGoals[week] = { v: goal.key, ts: was ? was.ts + 1 : 1 };
+    return [{ path: "teamGoals/" + week, value: doc.teamGoals[week] }];
   }
 
   function teamGoalKey(weekStamp) {
@@ -313,7 +389,7 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function setTeamGoal(weekStamp, key) {
-    var field = { v: key, ts: now() };
+    var field = newField(key, doc.teamGoals[weekStamp]);
     doc.teamGoals[weekStamp] = field;
     save();
     emit("local", [{ path: "teamGoals/" + weekStamp, value: field }]);
@@ -324,7 +400,7 @@ window.RooHQ = window.RooHQ || {};
   }
 
   function writeRedemption(id, rec) {
-    var field = { v: rec, ts: now() };
+    var field = newField(rec, doc.redemptions[id]);
     doc.redemptions[id] = field;
     save();
     emit("local", [{ path: "redemptions/" + id, value: field }]);
@@ -375,11 +451,10 @@ window.RooHQ = window.RooHQ || {};
     });
   }
 
-  // Always newer than the copy it replaces, so a phone whose clock is behind still wins when it changes something.
   function writeFields(changes, section) {
     section = section || "shopping";
     var patches = Object.keys(changes).map(function (id) {
-      var was = doc[section][id], field = { v: changes[id], ts: Math.max(now(), was ? was.ts + 1 : 0) };
+      var field = newField(changes[id], doc[section][id]);
       doc[section][id] = field;
       return { path: section + "/" + id, value: field };
     });
@@ -436,6 +511,14 @@ window.RooHQ = window.RooHQ || {};
     ids.forEach(function (id) { if (doc.shopping[id] && doc.shopping[id].v) gone[id] = null; });
     writeFields(gone);
     return Object.keys(gone).length;
+  }
+
+  // Takes a removal back. `items` is [{ id, v }], each with the value it had in the doc before it was removed.
+  function restoreShopping(items) {
+    var back = {};
+    items.forEach(function (i) { if (i.v && doc.shopping[i.id] && !doc.shopping[i.id].v) back[i.id] = i.v; });
+    writeFields(back);
+    return Object.keys(back).length;
   }
 
   // --- one-off jobs (synced) ---------------------------------------------
@@ -519,11 +602,11 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // Ticks or unticks a job for `by`, with the points it is worth now. `day` ("YYYY-MM-DD") is the day it was
-  // done, today on this device if not given: the job then shows on that day, and its points count in that week.
+  // done, today if not given: the job then shows on that day, and its points count in that week.
   function setOneoffDone(id, done, by, day) {
     var j = oneoff(id), change = {};
     if (!j || j.done === !!done) return false;
-    change[id] = done ? { by: by || null, at: now(), pts: j.pts, owner: j.who, day: RooHQ.Logic.validIsoDay(day) || RooHQ.Logic.isoDay(new Date()) } : null;
+    change[id] = done ? { by: by || null, at: now(), pts: j.pts, owner: j.who, day: RooHQ.Logic.validIsoDay(day) || RooHQ.Logic.isoDay(today()) } : null;
     writeFields(change, "oneoffDone");
     return true;
   }
@@ -573,6 +656,15 @@ window.RooHQ = window.RooHQ || {};
     return changes;
   }
 
+  // Takes in the plan another window on this device has just saved. One with no changes in it at all is a reset.
+  function takeSaved(text) {
+    var d;
+    try { d = normalize(JSON.parse(text)); } catch (e) { return; }
+    if (Object.keys(RooHQ.Merge.newerFields(d, {})).length) { mergeRemote(d, false); return; }
+    doc = d;
+    emit("remote", [], { announce: false, changes: [] });
+  }
+
   // --- backup / reset ----------------------------------------------------
 
   function exportJSON() {
@@ -605,16 +697,7 @@ window.RooHQ = window.RooHQ || {};
       if (o.assignee) patches.push({ path: "overrides/" + id + "/assignee", value: o.assignee });
       if (o.done) patches.push({ path: "overrides/" + id + "/done", value: o.done });
     });
-    Object.keys(doc.officeDays).forEach(function (ymd) {
-      patches.push({ path: "officeDays/" + ymd, value: doc.officeDays[ymd] });
-    });
-    Object.keys(doc.customTemplates).forEach(function (key) {
-      patches.push({ path: "customTemplates/" + key, value: doc.customTemplates[key] });
-    });
-    Object.keys(doc.templateEdits).forEach(function (key) {
-      patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
-    });
-    ["rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"].forEach(function (section) {
+    ["officeDays"].concat(RooHQ.Merge.FIELD_SECTIONS).forEach(function (section) {
       Object.keys(doc[section] || {}).forEach(function (key) {
         patches.push({ path: section + "/" + key, value: doc[section][key] });
       });
@@ -626,6 +709,8 @@ window.RooHQ = window.RooHQ || {};
   function onChange(fn) { listeners.push(fn); }
 
   RooHQ.Store = {
+    DOC_KEY: LS_KEY,
+    setToday: setToday,
     load: load,
     save: save,
     name: name,
@@ -651,6 +736,7 @@ window.RooHQ = window.RooHQ || {};
     removeTemplate: removeTemplate,
     restoreRemovedTemplates: restoreRemovedTemplates,
     mergeRemote: mergeRemote,
+    takeSaved: takeSaved,
     exportJSON: exportJSON,
     importJSON: importJSON,
     reset: reset,
@@ -674,6 +760,7 @@ window.RooHQ = window.RooHQ || {};
     setShoppingDone: setShoppingDone,
     renameShopping: renameShopping,
     removeShopping: removeShopping,
+    restoreShopping: restoreShopping,
     getOneoffs: getOneoffs,
     addOneoff: addOneoff,
     changeOneoff: changeOneoff,

@@ -7,6 +7,7 @@
  *      and settings/office-day sync. This is what gives confidence the live sync is correct
  *      without needing a real Firebase project.
  *   3) Form  — the real "Edit chore" form, run on its own page and its own made-up plan.
+ * `node tools/test.mjs` runs these from the command line, with more on syncing, updating and the page itself.
  */
 (function () {
   "use strict";
@@ -936,6 +937,207 @@
     var n = S.normalize({ settings: {}, holidays: { "2026-12-25": { v: { by: "me", at: 1, name: null }, ts: 1 } } });
     same("normalize: keeps holidays, and an old copy gains an empty section", [n.holidays["2026-12-25"].v.by, Object.keys(S.normalize({}).holidays).length], ["me", 0]);
     S.save();
+  })();
+
+  // ============ Changing the plan keeps streaks ============
+  // Ten days kept from Monday 21 December, then a change on Thursday the 31st.
+  (function () {
+    var S = RooHQ.Store, Game = RooHQ.Game, savedStart = Seed.START, today;
+    Seed.START = "20261221";
+    S.setToday(function () { return today; });
+    function week(monday) {
+      return Logic.generateWeek(monday, S.getCustomTemplates(), S.effectiveBaseTemplates())
+        .filter(function (c) { return !Logic.isHiddenSeasonal(c, S.mowingInSeason()); });
+    }
+    function streakOf(p) { return Game.streak(p, today, week, S.assigneeFor, S.isDone); }
+    function streaks() { return [streakOf("me"), streakOf("anna")]; }
+    function jobsOn(day) { return week(Logic.mondayStart(day)).filter(function (c) { return c.dayIndex === Logic.dayIndexOf(day); }); }
+    function keep(day) { jobsOn(day).forEach(function (c) { if (c.core) S.setDone(c.instanceID, true, "me"); }); }
+    function tenDays(removeOnDay4) {
+      today = new Date(2026, 11, 20);
+      S.reset();
+      S.setMowingInSeason(false);
+      S.setTemplateEdit("edge-grass-front-and-back", { core: true, cadence: "daily" });
+      for (var i = 0; i < 10; i++) {
+        today = new Date(2026, 11, 21 + i);
+        if (removeOnDay4 && i === 3) S.removeTemplate(daily.key);
+        keep(today);
+      }
+      today = new Date(2026, 11, 31, 9);
+    }
+    // A made-up core job of Alex's, which today's plan has not got yet.
+    var windows = { title: "Windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "me", core: true };
+    function seedJob(test) { return Seed.TEMPLATES.filter(test)[0]; }
+    var bonus = seedJob(function (t) { return !t.core && t.cadence === "weekly" && t.dayIndex < 3; });
+    var weekly = seedJob(function (t) { return t.core && t.cadence === "weekly" && !t.seasonal; }) || bonus;
+    var daily = seedJob(function (t) { return t.core && t.cadence === "daily" && !t.days; });
+
+    tenDays();
+    same("streak: ten days kept, and today still open", streaks(), [10, 10]);
+
+    // [what was done, the change, the job it was done to, whether it is now marked as changed today]
+    [
+      ["adding a core job", function () { S.setCustomTemplate("custom-a", windows); }],
+      ["marking a bonus job core", function () { S.setTemplateEdit(bonus.key, { core: true }); }, bonus.key, true],
+      ["moving a core job to another day", function () { S.setTemplateEdit(weekly.key, { core: true, dayIndex: (weekly.dayIndex + 6) % 7 }); }, weekly.key, true],
+      ["giving a core job to one person", function () { S.setTemplateEdit(daily.key, { defaultAssignee: "me" }); S.setTemplateEdit(daily.key, { defaultAssignee: "anna" }); }, daily.key, true],
+      ["removing a core job", function () { S.removeTemplate(daily.key); }, daily.key, false],
+      ["removing a core job and restoring it", function () { S.removeTemplate(daily.key); today = new Date(2026, 11, 31, 10); S.restoreRemovedTemplates(); }, daily.key, true],
+      ["showing the seasonal jobs again", function () { S.setMowingInSeason(true); }],
+      ["changing only the words, minutes and time", function () { S.setTemplateEdit(daily.key, { title: "New name", notes: "x", minutes: 50, time: "09:00" }); }, daily.key, false],
+      ["making a core job a bonus one", function () { S.setTemplateEdit(daily.key, { core: false }); }, daily.key, false],
+      ["a core job on fewer days", function () { S.setTemplateEdit(daily.key, { days: [0, 1] }); }, daily.key, false]
+    ].forEach(function (c) {
+      tenDays();
+      c[1]();
+      same("streak: " + c[0] + " keeps both streaks", streaks(), [10, 10]);
+      if (c[2]) eq("since: " + c[0] + (c[3] ? " is marked with the day" : " is not"), (S.getTemplateEdit(c[2]) || {}).since, c[3] ? "20261231" : undefined);
+    });
+
+    tenDays(true);
+    S.restoreRemovedTemplates();
+    same("streak: restoring a core job that was gone for a week keeps both streaks", streaks(), [10, 10]);
+
+    tenDays();
+    S.setCustomTemplate("custom-a", windows);
+    eq("new job: starts today", S.getCustomTemplate("custom-a").startsOn, "20261231");
+    eq("new job: is not on the days before", jobsOn(new Date(2026, 11, 30)).filter(function (c) { return c.templateKey === "custom-a"; }).length, 0);
+    var tplIn = { title: "Later", category: "cleaning", cadence: "daily", startsOn: "20270104", core: true, defaultAssignee: "me" };
+    S.setCustomTemplate("custom-b", tplIn);
+    eq("new job: a start day of its own is kept", S.getCustomTemplate("custom-b").startsOn, "20270104");
+    S.deleteCustomTemplate("custom-b");
+    today = new Date(2027, 0, 2, 9);          // the 31st and the 1st went by with nothing done
+    same("streak: a day missed after the change still breaks it", streaks(), [0, 0]);
+    keep(new Date(2027, 0, 1));
+    same("streak: and it counts again from there", streaks(), [1, 1]);
+
+    // The form saves a job of their own whole, without the dates it counts from.
+    today = new Date(2027, 0, 3);
+    S.setCustomTemplate("custom-a", { title: "All windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "me", core: true });
+    same("own job: a new name keeps its start and asks for nothing more", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", undefined]);
+    S.setCustomTemplate("custom-a", { title: "All windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "both", core: true });
+    same("own job: given to both, it counts from that day", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", "20270103"]);
+    S.setCustomTemplate("custom-a", { title: "Windows again", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "both", core: true });
+    eq("own job: a later change of words keeps that day", S.getCustomTemplate("custom-a").since, "20270103");
+    var shown = jobsOn(new Date(2027, 0, 1)).filter(function (c) { return c.templateKey === "custom-a"; });
+    same("own job: it still shows on days before, as it is now", shown.map(function (c) { return [c.title, c.assignee, c.core]; }), [["Windows again", "both", true]]);
+
+    // A streak has no limit of its own.
+    S.reset();
+    for (var i = 0; i < 100; i++) { today = new Date(2026, 11, 21 + i); keep(today); }
+    same("streak: a hundred days in a row counts as a hundred", streaks(), [100, 100]);
+    eq("streak: a limit can still be asked for", Game.streak("me", today, week, S.assigneeFor, S.isDone, 60), 61);
+
+    S.setToday(null);
+    S.reset();
+    S.setCustomTemplate("custom-c", windows);
+    eq("today: without setToday it is this device's own date", S.getCustomTemplate("custom-c").startsOn, Logic.stamp(new Date()));
+    S.reset();
+    Seed.START = savedStart;
+  })();
+
+  // ============ Saving ============
+  (function () {
+    var S = RooHQ.Store, Game = RooHQ.Game, realNow = Date.now, today = new Date(2026, 11, 30);
+    var sent = [];
+    S.onChange(function (ev) { sent.push(ev); });
+    S.reset();
+    S.setToday(function () { return today; });
+    var id = "20261228|kitchen-reset|2", base = Logic.mondayStart(today), week = Logic.stamp(base);
+
+    // Every kind of change, made on a phone whose clock is an hour behind the change it replaces.
+    var ahead = realNow() + 3600000;
+    function f(v) { return { v: v, ts: ahead }; }
+    var from = {
+      settings: { meName: f("Al"), annaName: f("An"), mowingInSeason: f(true) },
+      overrides: {}, officeDays: { "20261230": f(true) }, customTemplates: { "custom-z": f({ title: "Z", cadence: "daily" }) },
+      templateEdits: { "kitchen-reset": f({ title: "K" }), "roo-dinner-fri": f({ deleted: true }) }, rewards: { "p-pick-film": f({ kind: "personal", title: "Film", cost: 9 }) },
+      teamGoals: {}, redemptions: { r1: f({ who: "me", key: "k", title: "T", cost: 5, at: 1, fulfilled: false }) }
+    };
+    from.overrides[id] = { assignee: f("anna"), done: { v: true, by: "anna", at: ahead, ts: ahead } };
+    from.teamGoals[week] = f(Seed.REWARDS[0].key);
+    S.mergeRemote(from);
+    S.setName("me", "Alexander");
+    S.setMowingInSeason(false);
+    S.setAssignee(id, "me");
+    S.setDone(id, false, null);
+    S.setOfficeDay("20261230", false);
+    S.deleteCustomTemplate("custom-z");
+    S.setTemplateEdit("kitchen-reset", { title: "Kitchen" });
+    S.restoreRemovedTemplates();
+    S.setReward("p-pick-film", { kind: "personal", title: "Film", cost: 10 });
+    S.setTeamGoal(week, Seed.REWARDS[1].key);
+    S.setRedemptionFulfilled("r1", true);
+    var up = Merge.newerFields(S.getDoc(), from);
+    same("slow clock: every change is newer than what it replaces", Object.keys(up).sort(),
+      ["customTemplates/custom-z", "officeDays/20261230", "overrides/" + id + "/assignee", "overrides/" + id + "/done", "redemptions/r1", "rewards/p-pick-film",
+       "settings/meName", "settings/mowingInSeason", "teamGoals/" + week, "templateEdits/kitchen-reset", "templateEdits/roo-dinner-fri"]);
+    S.mergeRemote(from);
+    same("slow clock: and is not undone by the older copy", [S.name("me"), S.isDone(id), S.isOfficeDay("20261230")], ["Alexander", false, false]);
+
+    // Who a job is for is only ever me, anna or both.
+    S.reset();
+    same("person: anything else counts as both", ["me", "anna", "both", '"><b>', null, undefined].map(Logic.person), ["me", "anna", "both", "both", "both", "both"]);
+    var odd = {}; odd[id] = { assignee: { v: '"><img>', ts: 5 } };
+    S.mergeRemote({ overrides: odd, customTemplates: { "custom-o": { v: { title: "Odd", cadence: "daily", defaultAssignee: "x\"y" }, ts: 5 } } });
+    eq("person: an unknown swap counts as both", S.assigneeFor({ instanceID: id, assignee: "me" }), "both");
+    eq("person: an unknown owner counts as both", Logic.generateWeek(base, S.getCustomTemplates(), []).filter(function (c) { return c.templateKey === "custom-o"; })[0].assignee, "both");
+
+    // The team reward being played for stays when the list of them changes.
+    function goal() {
+      var teams = S.getRewards().filter(function (r) { return r.kind === "team"; });
+      return Game.teamGoalFor(teams, S.teamGoalKey(week), Logic.weekIndex(base)).key;
+    }
+    S.reset();
+    var playing = goal(), others = S.getRewards().filter(function (r) { return r.kind === "team" && r.key !== playing; });
+    S.setReward("rw-1", { kind: "team", title: "One" });
+    eq("team goal: adding a reward keeps this week's", goal(), playing);
+    same("team goal: it is written down with the lowest time, so a real choice wins", S.getDoc().teamGoals[week], { v: playing, ts: 1 });
+    S.deleteReward(others[0].key);
+    S.deleteReward("rw-1");
+    eq("team goal: removing others keeps it too", goal(), playing);
+    S.deleteReward(playing);
+    assert("team goal: removing the very one moves on to another", goal() !== playing);
+    S.reset();
+    S.setReward("p-pick-film", { kind: "personal", title: "Film", cost: 9 });
+    same("team goal: a personal reward has nothing to do with it", S.getDoc().teamGoals, {});
+    S.setTeamGoal(week, others[0].key);
+    S.setReward("rw-2", { kind: "team", title: "Two" });
+    eq("team goal: a choice already made is left alone", goal(), others[0].key);
+
+    // Taking a removal back.
+    S.reset();
+    var milk = S.addShopping("Milk", "me").id, bread = S.addShopping("Bread", "anna").id, was = [milk, bread].map(function (i) { return { id: i, v: S.getDoc().shopping[i].v }; });
+    S.setShoppingDone(milk, true, "me");
+    S.removeShopping([milk, bread]);
+    eq("shopping: both removed", S.getShopping().length, 0);
+    eq("shopping: undo brings both back", S.restoreShopping(was), 2);
+    same("shopping: as they were, still ticked", S.getShopping().map(function (i) { return [i.text, i.by, i.done]; }).sort(), [["Bread", "anna", false], ["Milk", "me", true]]);
+    eq("shopping: undo leaves what is on the list alone", S.restoreShopping(was), 0);
+
+    // Another window on this device.
+    var other = JSON.parse(JSON.stringify(S.getDoc()));
+    other.settings.annaName = { v: "Annie", ts: realNow() + 5 };
+    S.setName("me", "Al");
+    sent = [];
+    S.takeSaved(JSON.stringify(other));
+    same("other window: its change is taken in and this one's kept", [S.name("me"), S.name("anna"), sent.length, sent[0].source], ["Al", "Annie", 1, "remote"]);
+    S.takeSaved(JSON.stringify(other));
+    S.takeSaved("not a plan");
+    eq("other window: nothing new says nothing", sent.length, 1);
+    S.takeSaved(JSON.stringify(S.normalize({})));
+    eq("other window: a reset there is a reset here", S.name("me"), "Alex");
+
+    // Storage that is full.
+    var store = window.localStorage, set = store.setItem;
+    sent = [];
+    store.setItem = function () { throw new Error("full"); };
+    S.setName("me", "A1");
+    S.setName("me", "A2");
+    store.setItem = set;
+    same("full storage: it is said once, and the change still counts", [sent.map(function (e) { return e.source; }), S.name("me")], [["notSaved", "local", "local"], "A2"]);
+    S.setToday(null);
+    S.reset();
   })();
 
   // ============ Edit chore form ============
