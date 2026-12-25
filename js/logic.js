@@ -288,7 +288,7 @@ window.RooHQ = window.RooHQ || {};
   function lockReason(chore) {
     if (chore.locked) {
       return chore.category === "garden"
-        ? "Locked to Anna — Alex's grass allergy."
+        ? "Always Anna's job."
         : "This chore is locked.";
     }
     if (!chore.swappable) return "This chore can't be reassigned.";

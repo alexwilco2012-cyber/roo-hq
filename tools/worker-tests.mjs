@@ -45,7 +45,7 @@ export async function workerTests(read) {
   // Every file the page asks for is in the set.
   const b = makeBrowser(), w = start(source, b);
   await w.install();
-  const set = [...b.caches.get("roohq-v25").keys()].map((u) => u.replace(HOME, ""));
+  const set = [...b.caches.get("roohq-v26").keys()].map((u) => u.replace(HOME, ""));
   const wanted = [...read("index.html").matchAll(/(?:src|href)="([^"#:]+)"/g)].map((m) => m[1]);
   eq("the set has every file of the page", wanted.filter((f) => !set.includes(f)), []);
   eq("a first install does not hurry", w.self.skipped, 0);
@@ -71,11 +71,11 @@ export async function workerTests(read) {
   bad.net.get = (href) => new Resp("x", href.endsWith("store.js") ? 404 : 200);
   let failed = false;
   await wBad.install().catch(() => { failed = true; });
-  eq("a file that fails stops the whole install", [failed, bad.caches.get("roohq-v25").size], [true, 0]);
+  eq("a file that fails stops the whole install", [failed, bad.caches.get("roohq-v26").size], [true, 0]);
   const noLib = makeBrowser(), wNoLib = start(source, noLib);
   noLib.net.get = (href) => (href.startsWith(HOME) ? new Resp("x") : null);
   await wNoLib.install();
-  eq("Firebase being away does not", noLib.caches.get("roohq-v25").size, set.length);
+  eq("Firebase being away does not", noLib.caches.get("roohq-v26").size, set.length);
 
   // From the version before, which must be taken over from at once.
   const old = makeBrowser(new Map([["roohq-v24", new Map([[HOME + "js/app.js", new Resp("old")]])], ["another-app", new Map()], ["roohq-firebase-10.12.2", new Map()]]));
@@ -83,11 +83,11 @@ export async function workerTests(read) {
   await wOld.install();
   eq("version 24 is taken over from at once", wOld.self.skipped, 1);
   await wOld.activate();
-  eq("only this app's old files are cleared away", [...old.caches.keys()].sort(), ["another-app", "roohq-firebase-10.12.2", "roohq-v25"]);
+  eq("only this app's old files are cleared away", [...old.caches.keys()].sort(), ["another-app", "roohq-firebase-10.12.2", "roohq-v26"]);
   eq("and the page is served whole", (await wOld.get("js/app.js")).text, "new js/app.js");
 
   // Later versions wait to be told.
-  const later = start(source.replace("roohq-v25", "roohq-v26"), b);
+  const later = start(source.replace("roohq-v26", "roohq-v27"), b);
   b.net.get = (href) => new Resp("newer " + href);
   await later.install();
   eq("a later version waits", [later.self.skipped, (await w.get("js/app.js")).text], [0, "new js/app.js"]);

@@ -113,7 +113,7 @@ window.RooHQ = window.RooHQ || {};
     { key: 'dust-guest-bedroom-bedside-tables', title: 'Dust guest bedroom bedside tables', category: 'cleaning', cadence: 'fortnightly', dayIndex: 6, timeOfDay: 'anytime', defaultAssignee: 'me', rotation: ['me','me','me','anna'], slot: 1, locked: false, seasonal: false, minutes: 5, core: false, notes: null },
     { key: 'dust-garage-storage', title: 'Dust garage storage', category: 'cleaning', cadence: 'fortnightly', dayIndex: 5, timeOfDay: 'anytime', defaultAssignee: 'anna', rotation: ['anna','anna','anna','anna'], slot: 1, locked: false, seasonal: false, minutes: 15, core: false, notes: null },
     { key: 'dust-garage-walls', title: 'Dust garage walls', category: 'cleaning', cadence: 'fortnightly', dayIndex: 5, timeOfDay: 'anytime', defaultAssignee: 'anna', rotation: ['anna','anna','anna','anna'], slot: 0, locked: false, seasonal: false, minutes: 20, core: false, notes: null },
-    { key: 'edge-grass-front-and-back', title: 'Edge grass front and back', category: 'garden', cadence: 'fortnightly', dayIndex: 5, timeOfDay: 'evening', defaultAssignee: 'anna', slot: 1, locked: true, seasonal: true, minutes: 45, core: false, notes: 'Alex has a severe grass allergy; Anna handles all grass cutting.' },
+    { key: 'edge-grass-front-and-back', title: 'Edge grass front and back', category: 'garden', cadence: 'fortnightly', dayIndex: 5, timeOfDay: 'evening', defaultAssignee: 'anna', slot: 1, locked: true, seasonal: true, minutes: 45, core: false, notes: "Always Anna's job." },
     { key: 'change-master-bedroom-bed-sheets', title: 'Change master bedroom bed sheets', category: 'laundry', cadence: 'fortnightly', dayIndex: 6, timeOfDay: 'morning', defaultAssignee: 'anna', rotation: ['anna','anna','anna','anna'], slot: 0, locked: false, seasonal: false, minutes: 20, core: false, notes: null },
     { key: 'clean-microwave', title: 'Clean microwave', category: 'kitchen', cadence: 'monthly', dayIndex: 0, timeOfDay: 'anytime', defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 10, core: false, notes: null },
     { key: 'clean-oven', title: 'Clean oven', category: 'kitchen', cadence: 'monthly', dayIndex: 5, timeOfDay: 'anytime', defaultAssignee: 'me', slot: 0, locked: false, seasonal: false, minutes: 45, core: false, notes: 'Heavier job, suits Saturday.' },
@@ -153,7 +153,7 @@ window.RooHQ = window.RooHQ || {};
   ];
 
   var RULES = {
-    grassAllergy: "Edging and grass cutting are always Anna's, because of Alex's grass allergy.",
+    grass: "Edging and grass cutting are always Anna's job.",
     foodAndDishes: "Kitchen, dishes and cooking default to Alex. Anna takes most of the cleaning.",
     sharing: "Every chore is a one-tap swap, so trade freely week to week.",
     bins: "Bins are collected every Monday. Put the bin out on Sunday at 19:00. Black, blue and orange take turns.",

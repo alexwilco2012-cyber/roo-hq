@@ -5,7 +5,7 @@
  * fetches the whole new set in the background and keeps it waiting while the old set still serves the open
  * page. app.js says when to switch (see keepUpToDate). Files are never swapped one by one.
  */
-var CACHE = "roohq-v25";
+var CACHE = "roohq-v26";
 var ASSETS = [
   "./index.html", "./styles.css", "./manifest.webmanifest",
   "./js/firebase-config.js", "./js/seed.js", "./js/logic.js", "./js/game.js", "./js/merge.js",

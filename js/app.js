@@ -895,7 +895,7 @@ window.RooHQ = window.RooHQ || {};
   function renderRules() {
     var r = Seed.RULES;
     var items = [
-      ["🌿", r.grassAllergy],
+      ["🌿", r.grass],
       ["🍴", r.foodAndDishes],
       ["🔄", r.sharing],
       ["🐾", Seed.DOG.name + " is a golden retriever (she/her). She gets a morning walk, a big walk in the day and two meals. At the weekend it's a morning out together. An evening walk is only for days she missed the big one."],
