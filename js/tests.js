@@ -946,7 +946,7 @@
     Seed.START = "20261221";
     S.setToday(function () { return today; });
     function week(monday) {
-      return Logic.generateWeek(monday, S.getCustomTemplates(), S.effectiveBaseTemplates())
+      return Logic.applyOfficeDays(Logic.generateWeek(monday, S.getCustomTemplates(), S.effectiveBaseTemplates()), monday, S.isOfficeDay, S.hasAssigneeOverride)
         .filter(function (c) { return !Logic.isHiddenSeasonal(c, S.mowingInSeason()); });
     }
     function streakOf(p) { return Game.streak(p, today, week, S.assigneeFor, S.isDone, null, S.isHoliday, S.missedBy(p)); }
@@ -1038,6 +1038,25 @@
     S.restoreRemovedTemplates();
     same("forgotten: nor when it is removed and put back", streaks(), [10, 10]);
 
+    // The latest miss counts, however many came before it and however often the job is changed.
+    tenDays({ 0: toBoth });
+    [21, 22, 23, 24, 25, 26, 30].forEach(function (d) { jobsOn(new Date(2026, 11, d)).forEach(function (c) { if (c.templateKey === daily.key) S.setDone(c.instanceID, false); }); });
+    same("forgotten: yesterday, and often before", streaks(), [0, 0]);
+    S.setTemplateEdit(daily.key, { days: [0, 1, 3, 4, 5, 6] });
+    S.setTemplateEdit(daily.key, { minutes: 5, days: [0, 1, 3, 4, 5] });
+    same("forgotten: yesterday still counts after two changes", streaks(), [0, 0]);
+
+    // Moving the time of a job that an office day gives to the other person.
+    var dinner = seedJob(function (t) { return t.core && Seed.CATEGORIES[t.category].rooCare && t.defaultAssignee === "anna" && t.time === "17:30" && Logic.occurrenceDays(t).indexOf(1) >= 0; });
+    [[{ time: "18:15" }, "the time"], [{ category: "cleaning" }, "the kind"]].forEach(function (c) {
+      tenDays();
+      S.setOfficeDay("20261229", true);
+      S.setDone("20261228|" + dinner.key + "|1", false);
+      same("office day: her dinner was forgotten on it, by the one who had it that day", streaks(), [1, 10]);
+      S.setTemplateEdit(dinner.key, c[0]);
+      same("office day: and still is with " + c[1] + " of it changed", streaks(), [1, 10]);
+    });
+
     // What is kept is short, and is read whatever has become of it on the way through Firebase.
     today = new Date(2026, 11, 20);
     S.reset();
@@ -1066,6 +1085,30 @@
     same("today: taken off today, it is not asked for", streaks(), [11, 11]);
     today = new Date(2027, 0, 1, 0, 5);
     same("today: nor after midnight, when it could no longer be ticked", streaks(), [11, 11]);
+
+    // The other phone, which knows what was missed before, has to take a newer copy of the job as it is.
+    function own(more) { var t = {}; [windows, { defaultAssignee: "both" }, more].forEach(function (o) { for (var k in o) t[k] = o[k]; }); return t; }
+    function copy(x) { return JSON.parse(JSON.stringify(x)); }
+    [
+      ["taken off today", [{ days: [0, 1, 3] }, { days: [0, 1] }]],
+      ["made a bonus one and a core one again", [{ days: [0, 1, 3] }, { core: false }, { core: true }]]
+    ].forEach(function (c) {
+      tenDays({ 0: function () { S.setCustomTemplate("custom-a", own()); } });
+      jobsOn(today).forEach(function (j) { if (j.templateKey !== "custom-a") S.setDone(j.instanceID, true, "me"); });
+      var other = copy(S.getDoc());
+      c[1].forEach(function (patch) { S.setCustomTemplate("custom-a", own(patch)); Merge.mergeDocInto(other, copy(S.getDoc())); });
+      same("two phones: a job " + c[0] + " is the same on both", Object.keys(Merge.newerFields(other, S.getDoc())), []);
+      today = new Date(2027, 0, 1, 0, 5);
+      same("two phones: and the streaks are whole after midnight", streaks(), [11, 11]);
+    });
+    (function () {
+      var here = makeDoc(), there = makeDoc(), old = { customTemplates: { j: { v: { title: "Saved by an old copy" }, ts: 50 } } };
+      here.customTemplates.j = { v: { title: "J", startsOn: "20261221", since: "20270106", missed: { me: ["20261228|j|3"], anna: [] } }, ts: 9 };
+      there.customTemplates.j = { v: { title: "J", startsOn: "20261221" }, ts: 8 };
+      [here, there].forEach(function (d) { Merge.mergeDocInto(d, copy(old)); });
+      converge(here, there, old);
+      same("two phones: both putting different dates back at once end up with the same ones", [here.customTemplates.j, here.customTemplates.j.v.since], [there.customTemplates.j, "20270106"]);
+    })();
 
     // Added or changed late in the evening.
     tenDays();
@@ -1176,6 +1219,7 @@
     S.getDoc().overrides["2026.1228|x|1"] = { done: { v: true, ts: 5 } };
     S.getDoc().shopping["a/b"] = { v: null, ts: 5 };
     S.getDoc().oneoffs["no-time"] = { v: null };
+    S.getDoc().shopping.deep = { v: { text: "Deep", at: 1, by: { "a.b": 1 } }, ts: 5 };
     var hurt = { overrides: {} };
     hurt.overrides[id] = { done: { v: false } };
     same("damaged: only what Firebase takes is sent, and it replaces a tick with no time on it", Object.keys(Merge.newerFields(S.getDoc(), hurt)).map(function (k) { return k.replace(/^shopping.*/, "shopping"); }).sort(), ["overrides/" + id + "/done", "shopping"]);

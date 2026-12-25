@@ -22,18 +22,21 @@ window.RooHQ = window.RooHQ || {};
     return false;
   }
 
-  // What Store writes on a chore for streaks to go by.
+  // What Store writes on a chore for streaks to go by. Nothing missed is written as `missed: false`, because one that
+  // is not there at all is put back below.
   var STREAK_FIELDS = ["startsOn", "since", "missed"];
 
   // A copy of the app from before these were there saves a chore without them, and it would then be judged for days
-  // before it was added. They are put back, as a newer field, so the other phones get them too.
+  // before it was added. They are put back, as a newer field, so the other phones get them too. Two phones may put back
+  // different ones at the same moment, so the new time goes by what is put back: the same one then wins on both.
   function keepStreakFields(field, was) {
-    var lost = was && field.v ? STREAK_FIELDS.filter(function (k) { return was[k] && !field.v[k]; }) : [];
+    var lost = was && field.v ? STREAK_FIELDS.filter(function (k) { return was[k] !== undefined && field.v[k] === undefined; }) : [];
     if (!lost.length) return field;
-    var v = {};
+    var v = {}, n = 0;
     for (var k in field.v) { if (Object.prototype.hasOwnProperty.call(field.v, k)) v[k] = field.v[k]; }
     lost.forEach(function (k) { v[k] = was[k]; });
-    return { v: v, ts: field.ts + 1 };
+    JSON.stringify(lost.map(function (k) { return was[k]; })).split("").forEach(function (c) { n = (n * 31 + c.charCodeAt(0)) % 997; });
+    return { v: v, ts: field.ts + 1 + n };
   }
 
   // Merge a remote doc into `local` in place. Returns a list of human-describable changes
@@ -181,10 +184,12 @@ window.RooHQ = window.RooHQ || {};
 
   // Whether to send `lf`, a field here. One with no time on it is damaged: it is not sent, and is replaced if it is
   // the shared one.
-  function newer(lf, rf) { return typeof lf.ts === "number" && (!rf || typeof rf.ts !== "number" || lf.ts > rf.ts); }
+  function newer(lf, rf) { return typeof lf.ts === "number" && (!rf || typeof rf.ts !== "number" || lf.ts > rf.ts) && namesFit(lf); }
 
-  // Firebase refuses a whole update for one name it cannot use. The app makes none, but a damaged backup may hold one.
+  // Firebase refuses a whole update for one name it cannot use, however deep. The app makes none, but a damaged backup
+  // may hold one.
   function sendable(name) { return !!name && !/[.#$\[\]\/\u0000-\u001f\u007f]/.test(name); }
+  function namesFit(v) { return !v || typeof v !== "object" || Object.keys(v).every(function (k) { return sendable(k) && namesFit(v[k]); }); }
 
   // Fields where `local` is strictly newer than `remote` — i.e. what we should push up.
   // Returns an RTDB update map { "path/to/field": fieldObject }.

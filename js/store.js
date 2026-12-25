@@ -200,13 +200,17 @@ window.RooHQ = window.RooHQ || {};
   // written down in `missed`. A chore that is removed or made a bonus one no longer counts, and nor does what was
   // missed of it. See Game.streak.
 
-  // Every core day a template asks of someone over a year of weeks, which covers every cadence and rotation.
+  // Every core day a template asks of someone over a year of weeks, which covers every cadence and rotation: as it is,
+  // and again with every day an office day, which looks at the time and the category too.
   function coreDays(tpl) {
-    var Logic = RooHQ.Logic, out = {}, monday = Logic.mondayStart(today());
+    var Logic = RooHQ.Logic, out = {}, first = Logic.mondayStart(today());
     if (!tpl || !tpl.core) return out;
     for (var w = 1; w <= 52; w++) {
-      Logic.generateWeek(Logic.addWeeks(monday, w), null, [tpl]).forEach(function (c) {
-        (c.assignee === "both" ? RooHQ.Game.PEOPLE : [c.assignee]).forEach(function (p) { out[w + "|" + c.dayIndex + "|" + p] = true; });
+      var monday = Logic.addWeeks(first, w), week = Logic.generateWeek(monday, null, [tpl]);
+      [week, Logic.applyOfficeDays(week, monday, function () { return true; }, function () { return false; })].forEach(function (list, office) {
+        list.forEach(function (c) {
+          (c.assignee === "both" ? RooHQ.Game.PEOPLE : [c.assignee]).forEach(function (p) { out[[office, w, c.dayIndex, p].join("|")] = true; });
+        });
       });
     }
     return out;
@@ -221,10 +225,10 @@ window.RooHQ = window.RooHQ || {};
     if (!more && !extra(before, after)) return;
     var from = was && withSeason(was), missed = from && is ? missedOf(from, is, key) : null;
     if (more) v.since = tomorrowStamp(); else if (from.since) v.since = from.since;
-    if (missed) v.missed = missed; else delete v.missed;
+    v.missed = missed || false;
   }
 
-  // The core jobs of one chore in one week, the latest first: { id, day, who: ["me", "anna"] }.
+  // The core jobs of one chore in one week: { id, day, who: ["me", "anna"] }.
   function askedIn(monday, tpl, key) {
     var Logic = RooHQ.Logic, one = {};
     for (var k in tpl) { if (tpl.hasOwnProperty(k)) one[k] = tpl[k]; }
@@ -232,7 +236,7 @@ window.RooHQ = window.RooHQ || {};
     var week = Logic.applyOfficeDays(Logic.generateWeek(monday, null, [one]), monday, isOfficeDay, hasAssigneeOverride);
     return Logic.applyHolidays(week, monday, isHoliday, isDone).filter(function (c) {
       return c.core && !Logic.isHiddenSeasonal(c, mowingInSeason());
-    }).reverse().map(function (c) {
+    }).map(function (c) {
       var who = assigneeFor(c);
       return { id: c.instanceID, day: RooHQ.Game.dayOf(c.instanceID), who: who === "both" ? RooHQ.Game.PEOPLE : [who] };
     });
@@ -246,16 +250,18 @@ window.RooHQ = window.RooHQ || {};
     var Logic = RooHQ.Logic, Game = RooHQ.Game, day = todayStamp(), monday = Logic.mondayStart(today()), still = {}, out = { me: [], anna: [] };
     if (!was.core || !is.core) return null;
     askedIn(monday, is, key).forEach(function (a) { a.who.forEach(function (p) { still[a.id + "|" + p] = true; }); });
-    function add(id, on, p) {
-      if (out[p].length < MISSED_MAX && !isDone(id) && (on < day || still[id + "|" + p])) out[p].push(id);
-    }
+    function add(id, on, p) { if (!isDone(id) && (on < day || still[id + "|" + p])) out[p].push(id); }
     for (; Game.started(Logic.stamp(Logic.dateForDayIndex(monday, 6))); monday = Logic.addWeeks(monday, -1)) {
       askedIn(monday, was, key).forEach(function (a) {
         if (a.day > day || !Game.started(a.day) || (was.since && a.day < was.since)) return;
         a.who.forEach(function (p) { add(a.id, a.day, p); });
       });
     }
-    Game.PEOPLE.forEach(function (p) { missedIn(was, p).forEach(function (id) { add(id, Game.dayOf(id), p); }); });
+    Game.PEOPLE.forEach(function (p) {
+      missedIn(was, p).forEach(function (id) { add(id, Game.dayOf(id), p); });
+      // The ids of one chore sort by day.
+      out[p] = out[p].sort().reverse().filter(function (id, i, all) { return id !== all[i - 1]; }).slice(0, MISSED_MAX);
+    });
     return out.me.length || out.anna.length ? out : null;
   }
 
@@ -313,7 +319,7 @@ window.RooHQ = window.RooHQ || {};
     if (!tpl) return deleteCustomTemplate(key);
     var was = getCustomTemplate(key), v = {};
     for (var k in tpl) { if (tpl.hasOwnProperty(k)) v[k] = tpl[k]; }
-    if (was) RooHQ.Merge.STREAK_FIELDS.forEach(function (d) { if (!v[d] && was[d]) v[d] = was[d]; });
+    if (was) RooHQ.Merge.STREAK_FIELDS.forEach(function (d) { if (v[d] === undefined && was[d] !== undefined) v[d] = was[d]; });
     if (!was && !v.startsOn) v.startsOn = todayStamp();
     countFrom(v, v, was, key);
     var field = newField(v, doc.customTemplates[key]);

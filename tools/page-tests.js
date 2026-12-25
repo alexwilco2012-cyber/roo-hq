@@ -127,7 +127,7 @@
     }
 
     // ---- opening on today ----
-    p = await open(THURSDAY, { width: 390 });
+    p = await open(new Date(2026, 11, 31, 19, 0), { width: 390 });   // both meals are late, which makes the header two lines tall at 390 and one at 760
     function todayGap() { return Math.round(p.$(".today-pill").closest(".day-head").getBoundingClientRect().top - p.$("#filterRow").getBoundingClientRect().bottom); }
     var frame = document.querySelector("iframe");
     frame.style.width = "760px";
@@ -136,6 +136,13 @@
     frame.style.width = "390px";
     await wait(120);
     same("open: however often", Math.abs(todayGap()) < 2, true);
+    p.away();
+    held.now = new Date(2027, 0, 1, 9, 0).getTime();
+    p.back();
+    await wait(1500);
+    frame.style.width = "760px";
+    await wait(120);
+    same("open: the next day it is that day", [today(p), Math.abs(todayGap()) < 2], ["Friday", true]);
     p.touch();
     p.win.scrollTo(0, 300);
     var stay = p.win.scrollY;

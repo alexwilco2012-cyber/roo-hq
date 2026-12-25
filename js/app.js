@@ -321,15 +321,18 @@ window.RooHQ = window.RooHQ || {};
 
     // focus today when the week changes
     if (thisWeek && lastStamp !== Logic.stamp(currentMonday)) {
-      // The first day of the list is in view from the very top.
-      var el = days[0] === todayIdx ? document.querySelector(".app") : $("day-" + todayIdx);
-      var glide = opened && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-      var go = function () { if (el) el.scrollIntoView({ behavior: glide ? "smooth" : "auto", block: "start" }); };
-      go();                              // jump on open, glide after
-      if (!opened) untilUsed(go);        // and again while the page settles to its width
+      toToday(opened && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches));   // jump on open, glide after
+      if (!opened) untilUsed(function () { measureTopbar(); toToday(); });   // and again while the page settles to its width
     }
     opened = true;
     lastStamp = Logic.stamp(currentMonday);
+  }
+
+  function toToday(glide) {
+    var el = isThisWeek() && $("day-" + Logic.dayIndexOf(new Date()));
+    if (!el) return;
+    if (el === els.days.querySelector(".day-head")) el = document.querySelector(".app");   // the first day is in view from the very top
+    el.scrollIntoView({ behavior: glide ? "smooth" : "auto", block: "start" });
   }
 
   // Runs `fn` again whenever the page changes size, until it is first used.
