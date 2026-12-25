@@ -28,9 +28,14 @@ window.RooHQ = window.RooHQ || {};
   function todayStamp() { return RooHQ.Logic.stamp(today()); }
   function tomorrowStamp() { return RooHQ.Logic.stamp(RooHQ.Logic.dateForDayIndex(today(), 1)); }
 
-  // A field with a new value. Always later than the copy it replaces, so a phone whose clock is behind still
-  // wins when it changes something.
-  function newField(v, was) { return { v: v, ts: Math.max(now(), was && typeof was.ts === "number" ? was.ts + 1 : 0) }; }
+  // A field with a new value. Always later than the copy it replaces, so a phone whose clock is behind still wins when
+  // it changes something. How much later varies then: two phones that both change that copy before hearing from each
+  // other would otherwise give their changes one time, and each would keep its own.
+  function newField(v, was) {
+    var t = now(), last = was && typeof was.ts === "number" ? was.ts : 0;
+    if (last >= t) t = last + 1 + (last > t ? Math.floor(Math.random() * 1000) : 0);
+    return { v: v, ts: t };
+  }
 
   // What each section holds. The list of them is Merge.FIELD_SECTIONS, plus the three written out in emptyDoc.
   //  overrides:       instanceID -> { assignee:{v,ts}, done:{v,by,at,pts,owner,ts} }

@@ -44,7 +44,7 @@
     return p;
   }
   function today(p) { return p.$(".today-pill") ? p.$(".today-pill").closest(".day-head").querySelector("b").textContent : null; }
-  function later() { return { ts: held.now + 1000 }; }
+  function later() { return { ts: held.now + 60000 }; } // the clock here stands still, so changes made on this phone run a little ahead of it
   function field(v) { return Object.assign({ v: v }, later()); }
 
   async function run() {

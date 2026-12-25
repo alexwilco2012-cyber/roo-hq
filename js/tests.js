@@ -479,6 +479,11 @@
     same("shopping: things added on two phones at once are both kept", [sees(a), sees(b)], [["Milk", "Jam", "Eggs"], ["Milk", "Jam", "Eggs"]]);
     both(); on(a, function () { S.setShoppingDone("one", true, "me"); }); on(b, function () { S.renameShopping("one", "Milk 2L"); }); meet();
     same("shopping: a tick and an edit at the same time both land", [sees(a), sees(b)], [["x Milk 2L"], ["x Milk 2L"]]);
+    both(); [a, b, cloud].forEach(function (doc) { doc.shopping = { one: { v: item("Milk"), ts: Date.now() + 600000 } }; });
+    var random = Math.random, draws = [0.7, 0.2]; Math.random = function () { return draws.shift(); };
+    on(a, function () { S.renameShopping("one", "Oat milk"); }); on(b, function () { S.renameShopping("one", "Milk 2L"); });
+    Math.random = random; meet();
+    same("shopping: two edits at once, on two phones whose clocks are behind, end up as one", [sees(a), sees(b), draws.length], [["Oat milk"], ["Oat milk"], 0]);
     both(true); on(a, function () { S.addShopping("milk", "me"); }); on(b, function () { S.removeShopping(["one"]); }); meet();
     same("shopping: clearing on one phone keeps what the other just put back", [sees(a), sees(b)], [["milk"], ["milk"]]);
     both(true); on(a, function () { S.setShoppingDone("one", false, "me"); }); on(b, function () { S.removeShopping(["one"]); }); meet();
