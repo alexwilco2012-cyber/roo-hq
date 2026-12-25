@@ -173,6 +173,25 @@
     same("tick: its label names the job", tick.getAttribute("aria-label"), "Mark done: " + title);
     tick.click();
     same("tick: still the same button afterwards", [p.doc.activeElement === tick, tick.getAttribute("aria-label"), card.classList.contains("done")], [true, "Mark not done: " + title, true]);
+    tick.click();
+    function press(el, x) { el.dispatchEvent(new p.win.MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: 300 })); }
+    press(tick, 40);
+    press(tick, 44);
+    same("tick: a double tap ticks once", card.classList.contains("done"), true);
+    await wait(400);
+    press(tick, 40);
+    same("tick: a later tap takes it off", card.classList.contains("done"), false);
+    var open2 = p.all(".chore:not(.done) .done-btn").slice(0, 2);
+    press(open2[0], 80);
+    press(open2[1], 120);
+    same("tick: two jobs one after the other both count", open2.map(function (b) { return b.closest(".chore").classList.contains("done"); }), [true, true]);
+    p.store.addShopping("Milk", "me");
+    p.store.addShopping("Bread", "me");
+    p.$("#shoppingBtn").click();
+    press(p.$(".shop-tick"), 40);
+    press(p.$(".shop-tick"), 40);
+    same("shopping: a double tap does not tick the item that moves up", p.store.getShopping().map(function (i) { return [i.text, i.done]; }), [["Bread", false], ["Milk", true]]);
+    p.$('[data-close="shopping"]').click();
 
     // ---- messages ----
     p = await open(THURSDAY);

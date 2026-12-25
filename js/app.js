@@ -672,10 +672,21 @@ window.RooHQ = window.RooHQ || {};
 
   function shorten(s) { return s.length > 32 ? s.slice(0, 30) + "…" : s; }
 
+  // A quick second tap on the same spot is an accident, and would take the tick off again. It is left out here,
+  // unless it came from a keyboard.
+  var lastTick = { at: -1000, x: 0, y: 0 };
+  function tappedTwice(e) {
+    var at = performance.now();
+    if (e.detail && at - lastTick.at < 350 && Math.abs(e.clientX - lastTick.x) < 24 && Math.abs(e.clientY - lastTick.y) < 24) return true;
+    lastTick = { at: at, x: e.clientX, y: e.clientY };
+    return false;
+  }
+
   function onDayClick(e) {
     var btn = e.target.closest("[data-act]");
     if (!btn) return;
     var act = btn.getAttribute("data-act");
+    if (/done$/.test(act) && tappedTwice(e)) return;
 
     if (act === "done") {
       onTick(btn);
@@ -951,6 +962,7 @@ window.RooHQ = window.RooHQ || {};
       var b = e.target.closest("[data-shop]");
       if (!b) return;
       var act = b.getAttribute("data-shop"), id = b.getAttribute("data-id");
+      if (act === "tick" && tappedTwice(e)) return;
       if (act === "tick") Store.setShoppingDone(id, b.getAttribute("aria-checked") !== "true", Store.phoneRole());
       else if (act === "remove") takeOffList([id]);
       else if (act === "clear") takeOffList(Store.getShopping().filter(function (i) { return i.done; }).map(function (i) { return i.id; }));
