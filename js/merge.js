@@ -15,11 +15,25 @@ window.RooHQ = window.RooHQ || {};
   function mergeField(container, key, remote) {
     if (!remote || typeof remote.ts !== "number") return false;
     var local = container[key];
-    if (!local || remote.ts > local.ts) {
+    if (!local || typeof local.ts !== "number" || remote.ts > local.ts) {
       container[key] = remote;
       return true;
     }
     return false;
+  }
+
+  // What Store writes on a chore for streaks to go by.
+  var STREAK_FIELDS = ["startsOn", "since", "missed"];
+
+  // A copy of the app from before these were there saves a chore without them, and it would then be judged for days
+  // before it was added. They are put back, as a newer field, so the other phones get them too.
+  function keepStreakFields(field, was) {
+    var lost = was && field.v ? STREAK_FIELDS.filter(function (k) { return was[k] && !field.v[k]; }) : [];
+    if (!lost.length) return field;
+    var v = {};
+    for (var k in field.v) { if (Object.prototype.hasOwnProperty.call(field.v, k)) v[k] = field.v[k]; }
+    lost.forEach(function (k) { v[k] = was[k]; });
+    return { v: v, ts: field.ts + 1 };
   }
 
   // Merge a remote doc into `local` in place. Returns a list of human-describable changes
@@ -58,8 +72,9 @@ window.RooHQ = window.RooHQ || {};
     if (remote.customTemplates) {
       var lct = local.customTemplates || (local.customTemplates = {});
       Object.keys(remote.customTemplates).forEach(function (key) {
+        var had = lct[key] && lct[key].v;
         if (mergeField(lct, key, remote.customTemplates[key])) {
-          var f = lct[key];
+          var f = lct[key] = keepStreakFields(lct[key], had);
           changes.push({ kind: f.v ? "customAdd" : "customRemove", key: key, title: f.v && f.v.title });
         }
       });
@@ -164,6 +179,13 @@ window.RooHQ = window.RooHQ || {};
   // Map-of-fields sections pushed with the same newest-wins rule.
   var FIELD_SECTIONS = ["customTemplates", "templateEdits", "rewards", "teamGoals", "redemptions", "shopping", "bought", "oneoffs", "oneoffDone", "holidays"];
 
+  // Whether to send `lf`, a field here. One with no time on it is damaged: it is not sent, and is replaced if it is
+  // the shared one.
+  function newer(lf, rf) { return typeof lf.ts === "number" && (!rf || typeof rf.ts !== "number" || lf.ts > rf.ts); }
+
+  // Firebase refuses a whole update for one name it cannot use. The app makes none, but a damaged backup may hold one.
+  function sendable(name) { return !!name && !/[.#$\[\]\/\u0000-\u001f\u007f]/.test(name); }
+
   // Fields where `local` is strictly newer than `remote` — i.e. what we should push up.
   // Returns an RTDB update map { "path/to/field": fieldObject }.
   function newerFields(local, remote) {
@@ -174,31 +196,29 @@ window.RooHQ = window.RooHQ || {};
     ["meName", "annaName", "mowingInSeason"].forEach(function (k) {
       var lf = local.settings[k];
       var rf = rs[k];
-      if (lf && lf.ts > 0 && (!rf || lf.ts > rf.ts)) up["settings/" + k] = lf;
+      if (lf && lf.ts > 0 && newer(lf, rf)) up["settings/" + k] = lf;
     });
 
     var ro = remote.overrides || {};
-    Object.keys(local.overrides).forEach(function (id) {
+    Object.keys(local.overrides).filter(sendable).forEach(function (id) {
       var lo = local.overrides[id];
       var r = ro[id] || {};
-      if (lo.assignee && (!r.assignee || lo.assignee.ts > r.assignee.ts)) up["overrides/" + id + "/assignee"] = lo.assignee;
-      if (lo.done && (!r.done || lo.done.ts > r.done.ts)) up["overrides/" + id + "/done"] = lo.done;
+      if (lo.assignee && newer(lo.assignee, r.assignee)) up["overrides/" + id + "/assignee"] = lo.assignee;
+      if (lo.done && newer(lo.done, r.done)) up["overrides/" + id + "/done"] = lo.done;
     });
 
     var rod = remote.officeDays || {};
-    Object.keys(local.officeDays).forEach(function (ymd) {
+    Object.keys(local.officeDays).filter(sendable).forEach(function (ymd) {
       var lf = local.officeDays[ymd];
-      var rf = rod[ymd];
-      if (lf && (!rf || lf.ts > rf.ts)) up["officeDays/" + ymd] = lf;
+      if (lf && newer(lf, rod[ymd])) up["officeDays/" + ymd] = lf;
     });
 
     FIELD_SECTIONS.forEach(function (section) {
       var rsec = remote[section] || {};
       var lsec = local[section] || {};
-      Object.keys(lsec).forEach(function (key) {
+      Object.keys(lsec).filter(sendable).forEach(function (key) {
         var lf = lsec[key];
-        var rf = rsec[key];
-        if (lf && (!rf || lf.ts > rf.ts)) up[section + "/" + key] = lf;
+        if (lf && newer(lf, rsec[key])) up[section + "/" + key] = lf;
       });
     });
 
@@ -209,6 +229,7 @@ window.RooHQ = window.RooHQ || {};
     mergeField: mergeField,
     mergeDocInto: mergeDocInto,
     newerFields: newerFields,
+    STREAK_FIELDS: STREAK_FIELDS,
     FIELD_SECTIONS: FIELD_SECTIONS
   };
 })(window.RooHQ);

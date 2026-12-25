@@ -54,8 +54,12 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   points. The **team bar** fills with both your points against the total points of the week's core jobs;
   when it's full the week's team reward is unlocked. Scroll down and the scoreboard folds into one thin line under
   Roo's meals: points, streaks and how full the team bar is. Tap either to open the rewards.
-- **Changing the plan keeps streaks.** A new job starts on the day it is added. An edit that asks for more (marked
-  core, another day, more often, someone else) counts from the day it is made, so days already kept stay kept.
+- **Changing the plan leaves streaks as they are.** A new job shows from the day it is added, and streaks ask for it from
+  the next day, so one added late in the evening costs nothing. The same goes for an edit that asks for more (marked
+  core, another day, more often, someone else). A day already kept stays kept, and a day that was missed stays missed until
+  its job is ticked. Removing a job, or making it a bonus one, means it no longer counts at all.
+- **Two of you changing the same job.** The edit form saves only what you changed in it, so a job the other phone changed
+  while your form was open keeps both changes.
 - **Rewards** (tap the scoreboard): pick the team reward you're playing for this week, spend your own
   points on personal rewards (with a confirm step), see what's been redeemed and mark rewards as given.
   The other phone gets a note, e.g. "Alex redeemed: Pick the film". Rewards can be renamed, re-priced,

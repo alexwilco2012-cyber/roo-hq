@@ -10,6 +10,10 @@ window.RooHQ = window.RooHQ || {};
 (function (RooHQ) {
   "use strict";
 
+  // A move to a new version that is cut off can open once with some files of the old one, and version 24 has no
+  // Logic.person. Without this it would open with no chores. app.js does the same.
+  var person = RooHQ.Logic.person || function (role) { return role === "me" || role === "anna" ? role : "both"; };
+
   // The app was called Roo HQ until 17 December 2026. The "roohq" storage keys stay, or phones would lose their plan.
   var LS_KEY = "roohq.doc.v1";
   var PHONE_KEY = "roohq.phoneOwner";   // local only, never synced: whose phone this is
@@ -22,6 +26,7 @@ window.RooHQ = window.RooHQ || {};
   function setToday(fn) { todayFn = fn || null; }
   function today() { return (todayFn && todayFn()) || new Date(); }
   function todayStamp() { return RooHQ.Logic.stamp(today()); }
+  function tomorrowStamp() { return RooHQ.Logic.stamp(RooHQ.Logic.dateForDayIndex(today(), 1)); }
 
   // A field with a new value. Always later than the copy it replaces, so a phone whose clock is behind still
   // wins when it changes something.
@@ -31,7 +36,7 @@ window.RooHQ = window.RooHQ || {};
   //  overrides:       instanceID -> { assignee:{v,ts}, done:{v,by,at,pts,owner,ts} }
   //  officeDays:      yyyymmdd -> { v:bool, ts }
   //  customTemplates: key -> { v: templateObject | null (deleted), ts }
-  //  templateEdits:   seed key -> { v: { ...patched fields, since?, deleted? }, ts }
+  //  templateEdits:   seed key -> { v: { ...patched fields, since?, missed?, deleted? }, ts }
   //  rewards:         reward key -> { v: { kind, title, cost? } | null (deleted), ts }
   //  teamGoals:       week stamp (Monday yyyymmdd) -> { v: team reward key, ts }
   //  redemptions:     id -> { v: { who, key, title, cost, at, fulfilled, fulfilledAt } | null, ts }
@@ -45,7 +50,7 @@ window.RooHQ = window.RooHQ || {};
       settings: {
         meName: { v: "Alex", ts: 0 },
         annaName: { v: "Anna", ts: 0 },
-        mowingInSeason: { v: true, ts: 0 }        // also `since`, the day it was last switched on
+        mowingInSeason: { v: true, ts: 0 }        // also `since`, the day after it was last switched on
       },
       overrides: {},
       officeDays: {}
@@ -106,8 +111,8 @@ window.RooHQ = window.RooHQ || {};
   // --- reads -------------------------------------------------------------
 
   function name(role) {
-    if (role === "me") return doc.settings.meName.v || "Alex";
-    if (role === "anna") return doc.settings.annaName.v || "Anna";
+    if (role === "me") return cleanWords(doc.settings.meName.v, 60) || "Alex";
+    if (role === "anna") return cleanWords(doc.settings.annaName.v, 60) || "Anna";
     if (role === "both") return "Both";
     return role;
   }
@@ -116,7 +121,7 @@ window.RooHQ = window.RooHQ || {};
 
   function assigneeFor(chore) {
     var o = doc.overrides[chore.instanceID];
-    return RooHQ.Logic.person(o && o.assignee && typeof o.assignee.v === "string" ? o.assignee.v : chore.assignee);
+    return person(o && o.assignee && typeof o.assignee.v === "string" ? o.assignee.v : chore.assignee);
   }
 
   // True when someone swapped this instance by hand (that beats automatic rules like office days).
@@ -152,7 +157,7 @@ window.RooHQ = window.RooHQ || {};
 
   function setMowingInSeason(on) {
     var was = doc.settings.mowingInSeason, field = newField(!!on, was);
-    if (on && !was.v) field.since = todayStamp();   // seasonal jobs count from the day they are shown again
+    if (on && !was.v) field.since = tomorrowStamp();   // seasonal jobs count from the day after they are shown again
     else if (was.since) field.since = was.since;
     doc.settings.mowingInSeason = field;
     save();
@@ -189,8 +194,11 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // --- changing the plan -------------------------------------------------
-  // A change asks for more only from the day it is made. A new chore gets `startsOn`, and an edit that asks for
-  // more gets `since`, both that day (yyyymmdd). Streaks don't judge earlier days by it (see Game.streak).
+  // Changing a chore neither breaks a streak nor mends one. A new chore shows from the day it is added (`startsOn`,
+  // yyyymmdd), but streaks ask for it, or for the more that an edit asks, only from the next day (`since`): changed
+  // late in the evening, it could not be done in time. What the chore had asked for until then and was not done is
+  // written down in `missed`. A chore that is removed or made a bonus one no longer counts, and nor does what was
+  // missed of it. See Game.streak.
 
   // Every core day a template asks of someone over a year of weeks, which covers every cadence and rotation.
   function coreDays(tpl) {
@@ -203,19 +211,76 @@ window.RooHQ = window.RooHQ || {};
     }
     return out;
   }
-  // Whether `tpl` asks someone for a core chore on a day when `was` (null when there was none) did not.
-  function asksMore(was, tpl) {
-    var before = coreDays(was);
-    return Object.keys(coreDays(tpl)).some(function (k) { return !before[k]; });
+
+  // Marks `v`, the chore or the edit about to be saved, with what streaks go by. `was` is the chore as it has been
+  // until now (null for a new one) and `is` as it will be (null for one being removed).
+  function countFrom(v, is, was, key) {
+    var before = coreDays(was), after = coreDays(is);
+    function extra(a, b) { return Object.keys(a).some(function (k) { return !b[k]; }); }
+    var more = extra(after, before);
+    if (!more && !extra(before, after)) return;
+    var from = was && withSeason(was), missed = from && is ? missedOf(from, is, key) : null;
+    if (more) v.since = tomorrowStamp(); else if (from.since) v.since = from.since;
+    if (missed) v.missed = missed; else delete v.missed;
   }
 
-  // Seasonal chores also count only from the day they were last shown again.
+  // The core jobs of one chore in one week, the latest first: { id, day, who: ["me", "anna"] }.
+  function askedIn(monday, tpl, key) {
+    var Logic = RooHQ.Logic, one = {};
+    for (var k in tpl) { if (tpl.hasOwnProperty(k)) one[k] = tpl[k]; }
+    one.key = key;
+    var week = Logic.applyOfficeDays(Logic.generateWeek(monday, null, [one]), monday, isOfficeDay, hasAssigneeOverride);
+    return Logic.applyHolidays(week, monday, isHoliday, isDone).filter(function (c) {
+      return c.core && !Logic.isHiddenSeasonal(c, mowingInSeason());
+    }).reverse().map(function (c) {
+      var who = assigneeFor(c);
+      return { id: c.instanceID, day: RooHQ.Game.dayOf(c.instanceID), who: who === "both" ? RooHQ.Game.PEOPLE : [who] };
+    });
+  }
+
+  // What `was` has asked of each person and was not done, as { me: [instance ids], anna: [...] }, or null. Today is
+  // not over, so of today only what the chore still asks once it is changed to `is`. A streak ends at the latest one
+  // and a day can still be ticked afterwards, so the last few are kept.
+  var MISSED_MAX = 5;
+  function missedOf(was, is, key) {
+    var Logic = RooHQ.Logic, Game = RooHQ.Game, day = todayStamp(), monday = Logic.mondayStart(today()), still = {}, out = { me: [], anna: [] };
+    if (!was.core || !is.core) return null;
+    askedIn(monday, is, key).forEach(function (a) { a.who.forEach(function (p) { still[a.id + "|" + p] = true; }); });
+    function add(id, on, p) {
+      if (out[p].length < MISSED_MAX && !isDone(id) && (on < day || still[id + "|" + p])) out[p].push(id);
+    }
+    for (; Game.started(Logic.stamp(Logic.dateForDayIndex(monday, 6))); monday = Logic.addWeeks(monday, -1)) {
+      askedIn(monday, was, key).forEach(function (a) {
+        if (a.day > day || !Game.started(a.day) || (was.since && a.day < was.since)) return;
+        a.who.forEach(function (p) { add(a.id, a.day, p); });
+      });
+    }
+    Game.PEOPLE.forEach(function (p) { missedIn(was, p).forEach(function (id) { add(id, Game.dayOf(id), p); }); });
+    return out.me.length || out.anna.length ? out : null;
+  }
+
+  // What one chore has written down as missed by a person. Firebase may give the list back as an object.
+  function missedIn(tpl, person) {
+    var list = tpl.missed && tpl.missed[person];
+    if (!list || typeof list !== "object") return [];
+    return Object.keys(list).map(function (k) { return list[k]; }).filter(function (id) { return /^\d{8}\|.+\|[0-6]$/.test(id); });
+  }
+
+  // The same for every core chore in the plan, for Game.streak.
+  function missedBy(person) {
+    return getCustomTemplates().concat(effectiveBaseTemplates()).filter(function (t) {
+      return t.core && !RooHQ.Logic.isHiddenSeasonal(t, mowingInSeason());
+    }).reduce(function (all, t) { return all.concat(missedIn(t, person)); }, []);
+  }
+
+  // Seasonal chores also count only from when they were last shown again.
   function withSeason(tpl) {
     var since = doc.settings.mowingInSeason.since;
     if (!tpl.seasonal || !since || String(tpl.since || "") >= since) return tpl;
     var m = {};
     for (var k in tpl) { if (tpl.hasOwnProperty(k)) m[k] = tpl[k]; }
     m.since = since;
+    m.missed = null;
     return m;
   }
 
@@ -243,14 +308,14 @@ window.RooHQ = window.RooHQ || {};
     return f && f.v ? f.v : null;
   }
 
-  // Adds a chore, or replaces one. `tpl` need not carry the dates it counts from: they are kept, or set here.
+  // Adds a chore, or replaces one. `tpl` need not carry what streaks go by: that is kept, or set here.
   function setCustomTemplate(key, tpl) {
     if (!tpl) return deleteCustomTemplate(key);
     var was = getCustomTemplate(key), v = {};
     for (var k in tpl) { if (tpl.hasOwnProperty(k)) v[k] = tpl[k]; }
-    if (was) ["startsOn", "since"].forEach(function (d) { if (!v[d] && was[d]) v[d] = was[d]; });
+    if (was) RooHQ.Merge.STREAK_FIELDS.forEach(function (d) { if (!v[d] && was[d]) v[d] = was[d]; });
     if (!was && !v.startsOn) v.startsOn = todayStamp();
-    else if (asksMore(was, v)) v.since = todayStamp();
+    countFrom(v, v, was, key);
     var field = newField(v, doc.customTemplates[key]);
     doc.customTemplates[key] = field;
     save();
@@ -279,7 +344,7 @@ window.RooHQ = window.RooHQ || {};
     var m = {};
     for (var k in t) { if (t.hasOwnProperty(k)) m[k] = t[k]; }
     ["title", "category", "cadence", "dayIndex", "timeOfDay", "defaultAssignee", "notes", "slot",
-     "minutes", "core", "time", "days", "since"].forEach(function (f) {
+     "minutes", "core", "time", "days", "since", "missed"].forEach(function (f) {
       if (e[f] !== undefined) m[f] = e[f];
     });
     if (e.defaultAssignee !== undefined) m.rotation = undefined; // manual owner overrides the rotation
@@ -312,7 +377,7 @@ window.RooHQ = window.RooHQ || {};
     var merged = {};
     for (var a in prev) { if (prev.hasOwnProperty(a)) merged[a] = prev[a]; }
     for (var b in patch) { if (patch.hasOwnProperty(b)) merged[b] = patch[b]; }
-    if (asksMore(withEdit(seed, prev), withEdit(seed, merged))) merged.since = todayStamp();
+    countFrom(merged, withEdit(seed, merged), withEdit(seed, prev), key);
     var field = newField(merged, doc.templateEdits[key]);
     doc.templateEdits[key] = field;
     save();
@@ -331,7 +396,7 @@ window.RooHQ = window.RooHQ || {};
       if (f && f.v && f.v.deleted) {
         var v = {};
         for (var k in f.v) { if (f.v.hasOwnProperty(k) && k !== "deleted") v[k] = f.v[k]; }
-        if (asksMore(null, withEdit(seedTemplate(key), v))) v.since = todayStamp();
+        countFrom(v, withEdit(seedTemplate(key), v), null, key);
         doc.templateEdits[key] = newField(v, f);
         patches.push({ path: "templateEdits/" + key, value: doc.templateEdits[key] });
       }
@@ -718,6 +783,7 @@ window.RooHQ = window.RooHQ || {};
     assigneeFor: assigneeFor,
     hasAssigneeOverride: hasAssigneeOverride,
     isDone: isDone,
+    missedBy: missedBy,
     doneInfo: doneInfo,
     isOfficeDay: isOfficeDay,
     setName: setName,

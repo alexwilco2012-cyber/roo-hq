@@ -126,6 +126,23 @@
       same(width + ": and on every sheet", small(p), []);
     }
 
+    // ---- opening on today ----
+    p = await open(THURSDAY, { width: 390 });
+    function todayGap() { return Math.round(p.$(".today-pill").closest(".day-head").getBoundingClientRect().top - p.$("#filterRow").getBoundingClientRect().bottom); }
+    var frame = document.querySelector("iframe");
+    frame.style.width = "760px";
+    await wait(120);
+    same("open: still on today when the page gets its width late", Math.abs(todayGap()) < 2, true);
+    frame.style.width = "390px";
+    await wait(120);
+    same("open: however often", Math.abs(todayGap()) < 2, true);
+    p.touch();
+    p.win.scrollTo(0, 300);
+    var stay = p.win.scrollY;
+    frame.style.height = "700px";
+    await wait(120);
+    same("open: but not once the page is being used", p.win.scrollY, stay);
+
     // ---- redrawing keeps what is being done ----
     p = await open(THURSDAY);
     p.$("#scoreboard").click();
@@ -190,6 +207,60 @@
     p.$("#toast button").click();
     same("shopping: with everything still ticked", p.store.getShopping().map(function (i) { return i.done; }), [true, true]);
 
+    // ---- two phones on the same words ----
+    var one = p.store.getShopping()[0], area = p.$('textarea[data-id="' + one.id + '"]');
+    area.focus();
+    area.value = "Oat milk ";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    area.blur();
+    await wait(300);
+    same("shopping: spaces at the end are left out", [p.store.getShopping()[0].text, p.$('textarea[data-id="' + one.id + '"]').value], ["Oat milk", "Oat milk"]);
+    p.remote({ shopping: (function (o) { o[one.id] = field({ text: "Oat milk x2", at: one.at, by: "anna" }); return o; })({}) });
+    area = p.$('textarea[data-id="' + one.id + '"]');
+    same("shopping: the other phone's words then show", area.value, "Oat milk x2");
+    area.focus();
+    area.blur();
+    await wait(300);
+    same("shopping: and looking at them does not undo them", p.store.getShopping()[0].text, "Oat milk x2");
+    p.$('[data-close="shopping"]').click();
+
+    p.$("#scoreboard").click();
+    p.$('[data-act="edit-rewards"]').click();
+    var row = p.$('.reward-edit[data-kind="personal"]:not(.add)'), reward = row.getAttribute("data-key");
+    row.querySelector(".rw-title").value = "Film night ";
+    row.querySelector(".rw-cost").value = "";
+    row.querySelector('[data-act="reward-save"]').click();
+    function shownReward() { var r = p.$('.reward-edit[data-key="' + reward + '"]'); return [r.querySelector(".rw-title").value, r.querySelector(".rw-cost").value]; }
+    var cost = p.store.getRewards().filter(function (r) { return r.key === reward; })[0].cost;
+    same("rewards: a saved one shows as it was saved, and an empty cost leaves the cost alone", shownReward(), ["Film night", String(cost)]);
+    p.remote({ rewards: (function (o) { o[reward] = field({ kind: "personal", title: "Film and popcorn", cost: 77 }); return o; })({}) });
+    same("rewards: and follows the other phone after that", shownReward(), ["Film and popcorn", "77"]);
+    p.$("#rewardsSheet").hidden = true;
+
+    // The other phone changes a job while its form is open here. Both changes are kept.
+    function edit(key) { return p.store.getTemplateEdit(key) || p.store.getCustomTemplate(key); }
+    var mine = p.store.getCustomTemplate(own), job = p.store.addOneoff({ title: "Hang the shelf", minutes: 30, who: "me", due: "2026-12-31" }, "me");
+    p.$('.edit-btn[data-key="kitchen-reset"]').click();
+    p.$("#choreNotes").value = "from here";
+    p.remote({ templateEdits: { "kitchen-reset": field({ title: "Kitchen, renamed there", minutes: 40, notes: "x" }) } });
+    p.$("#saveChoreBtn").click();
+    same("form: a built-in job keeps what changed on both phones", [edit("kitchen-reset").title, edit("kitchen-reset").minutes, edit("kitchen-reset").notes], ["Kitchen, renamed there", 40, "from here"]);
+    p.$('.edit-btn[data-key="' + own + '"]').click();
+    p.$("#choreMinutes").value = "25";
+    p.remote({ customTemplates: (function (o) { o[own] = field(Object.assign({}, mine, { title: "Plants, renamed there", timeOfDay: "evening" })); return o; })({}) });
+    p.$("#saveChoreBtn").click();
+    same("form: so does one of their own", [edit(own).title, edit(own).timeOfDay, edit(own).minutes], ["Plants, renamed there", "evening", 25]);
+    p.$('[data-oneoff="' + job + '"], [data-id="' + job + '"].edit-btn, .edit-btn[data-key="' + job + '"]').click();
+    p.$("#oneoffNotes").value = "from here";
+    p.remote({ oneoffs: (function (o) { o[job] = field({ title: "Hang both shelves", due: "2026-12-31", who: "both", minutes: 30, notes: null, at: 1, by: "me" }); return o; })({}) });
+    p.$("#saveOneoffBtn").click();
+    var shelf = p.store.getOneoffs().filter(function (j) { return j.id === job; })[0];
+    same("form: and a one-off job", [shelf.title, shelf.who, shelf.notes], ["Hang both shelves", "both", "from here"]);
+    var before = JSON.stringify(p.store.getDoc());
+    p.$('.edit-btn[data-key="' + own + '"]').click();
+    p.$("#saveChoreBtn").click();
+    same("form: saved with nothing changed, it changes nothing", JSON.stringify(p.store.getDoc()), before);
+
     held.full = true;
     p.store.setName("me", "Al");
     yes("full storage: it is said", /storage is full/.test(p.text("#toast")), p.text("#toast"));
@@ -203,6 +274,10 @@
 
     // ---- names that are not names ----
     p = await open(THURSDAY);
+    p.remote({ settings: { meName: field(7), annaName: field({ a: 1 }) } });
+    p.$("#settingsBtn").click();
+    same("names: Settings opens whatever is saved as one", [p.$("#settingsSheet").hidden, p.$("#meName").value, p.$("#annaName").value], [false, "7", "Anna"]);
+    p.$("#settingsSheet").hidden = true;
     p.remote({ overrides: { "20261228|kitchen-reset|3": { assignee: field('"><img src=x onerror=1>') } } });
     yes("people: a strange one is shown as Both", p.$('[data-k="20261228|kitchen-reset|3"] .seg.sel').textContent === "✓Both" && !p.$(".chore img"));
 

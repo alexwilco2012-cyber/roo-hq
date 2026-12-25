@@ -949,21 +949,28 @@
       return Logic.generateWeek(monday, S.getCustomTemplates(), S.effectiveBaseTemplates())
         .filter(function (c) { return !Logic.isHiddenSeasonal(c, S.mowingInSeason()); });
     }
-    function streakOf(p) { return Game.streak(p, today, week, S.assigneeFor, S.isDone); }
+    function streakOf(p) { return Game.streak(p, today, week, S.assigneeFor, S.isDone, null, S.isHoliday, S.missedBy(p)); }
     function streaks() { return [streakOf("me"), streakOf("anna")]; }
     function jobsOn(day) { return week(Logic.mondayStart(day)).filter(function (c) { return c.dayIndex === Logic.dayIndexOf(day); }); }
     function keep(day) { jobsOn(day).forEach(function (c) { if (c.core) S.setDone(c.instanceID, true, "me"); }); }
-    function tenDays(removeOnDay4) {
+    function tenDays(on) {
       today = new Date(2026, 11, 20);
       S.reset();
       S.setMowingInSeason(false);
       S.setTemplateEdit("edge-grass-front-and-back", { core: true, cadence: "daily" });
       for (var i = 0; i < 10; i++) {
         today = new Date(2026, 11, 21 + i);
-        if (removeOnDay4 && i === 3) S.removeTemplate(daily.key);
+        if (on && on[i]) on[i]();
         keep(today);
       }
       today = new Date(2026, 11, 31, 9);
+    }
+    // The same, but one job was forgotten on Saturday the 26th, so both streaks are four days.
+    var forgotten;
+    function tenDaysButOne(tpl, extra) {
+      tenDays({ 0: extra });
+      forgotten = jobsOn(new Date(2026, 11, 26)).filter(function (c) { return c.templateKey === tpl; })[0].instanceID;
+      S.setDone(forgotten, false);
     }
     // A made-up core job of Alex's, which today's plan has not got yet.
     var windows = { title: "Windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "me", core: true };
@@ -991,10 +998,89 @@
       tenDays();
       c[1]();
       same("streak: " + c[0] + " keeps both streaks", streaks(), [10, 10]);
-      if (c[2]) eq("since: " + c[0] + (c[3] ? " is marked with the day" : " is not"), (S.getTemplateEdit(c[2]) || {}).since, c[3] ? "20261231" : undefined);
+      if (c[2]) eq("since: " + c[0] + (c[3] ? " counts from the next day" : " is not marked"), (S.getTemplateEdit(c[2]) || {}).since, c[3] ? "20270101" : undefined);
+      eq("missed: " + c[0] + " finds nothing missed", (c[2] && (S.getTemplateEdit(c[2]) || {}).missed) || undefined, undefined);
     });
 
-    tenDays(true);
+    // A day that was missed stays missed, whatever is changed about the job that was forgotten on it.
+    function toBoth() { S.setTemplateEdit(daily.key, { defaultAssignee: "both" }); }
+    [
+      ["the words", [{ title: "New name", minutes: 50 }]],
+      ["who does it", [{ defaultAssignee: "me" }, { defaultAssignee: "anna" }]],
+      ["it to one day a week", [{ cadence: "weekly", dayIndex: 2 }]],
+      ["it to every two weeks, and not this one", [{ cadence: "fortnightly", dayIndex: 1, slot: Logic.mod(Logic.weekIndex(Logic.mondayStart(new Date(2026, 11, 31))) + 1, 2) }]],
+      ["it to every three months", [{ cadence: "quarterly", dayIndex: 1, slot: 5 }]],
+      ["its days", [{ days: [0, 1] }, { days: [0, 1, 5] }, { days: "none" }]],
+      ["it, and the words afterwards", [{ days: [0, 1] }, { title: "Later name" }]]
+    ].forEach(function (c) {
+      tenDaysButOne(daily.key, toBoth);
+      same("forgotten: both streaks are four days", streaks(), [4, 4]);
+      c[1].forEach(function (patch) { S.setTemplateEdit(daily.key, patch); });
+      same("forgotten: changing " + c[0] + " leaves the streaks as they were", streaks(), [4, 4]);
+      today = new Date(2027, 0, 1, 9);
+      S.setTemplateEdit(daily.key, { cadence: "daily", days: "none", defaultAssignee: "both" });
+      today = new Date(2026, 11, 31, 9);
+      same("forgotten: and so does changing it back the day after", streaks(), [4, 4]);
+      S.setDone(forgotten, true, "me");
+      same("forgotten: ticked after all, both are whole again", streaks(), [10, 10]);
+    });
+    tenDaysButOne(daily.key, toBoth);
+    S.setTemplateEdit(daily.key, { days: [0, 1] });
+    S.setAssignee(forgotten, "anna");
+    same("forgotten: handed over, it is only the other one's", streaks(), [10, 4]);
+    tenDaysButOne(daily.key, toBoth);
+    S.setTemplateEdit(daily.key, { core: false });
+    same("forgotten: a job made a bonus one no longer counts", streaks(), [10, 10]);
+    S.setTemplateEdit(daily.key, { core: true });
+    same("forgotten: nor when it is a core job again", streaks(), [10, 10]);
+    tenDaysButOne(daily.key, toBoth);
+    S.removeTemplate(daily.key);
+    S.restoreRemovedTemplates();
+    same("forgotten: nor when it is removed and put back", streaks(), [10, 10]);
+
+    // What is kept is short, and is read whatever has become of it on the way through Firebase.
+    today = new Date(2026, 11, 20);
+    S.reset();
+    today = new Date(2027, 0, 20, 9);
+    S.setTemplateEdit(daily.key, { defaultAssignee: "both" });
+    var kept = S.getTemplateEdit(daily.key).missed;
+    same("missed: only the last five, the latest first", [kept.me.length <= 5 && kept.anna.length <= 5, kept.me.concat(kept.anna).some(function (id) { return id.indexOf("20270118|") === 0; })], [true, true]);
+    var ids = ["20261228|" + daily.key + "|1", "20261228|" + daily.key + "|0"];
+    S.mergeRemote({ templateEdits: (function (o) { o[daily.key] = { v: { defaultAssignee: "both", since: "20270121", missed: { anna: { 0: ids[0], 2: ids[1], 3: 5, 4: "x" }, me: "y" } }, ts: Date.now() + 1000 }; return o; })({}) });
+    same("missed: read as a list or as an object, and nothing else", [S.missedBy("anna"), S.missedBy("me")], [ids, []]);
+
+    // Today is not over: it still has to be done, unless the change took it off today or gave it to someone else.
+    tenDays({ 0: toBoth });
+    S.setTemplateEdit(daily.key, { days: [0, 1, 3] });
+    today = new Date(2027, 0, 1, 0, 5);
+    same("today: a job left undone still breaks the streak the day after it was changed", streaks(), [0, 0]);
+    tenDays({ 0: function () { S.setTemplateEdit(daily.key, { defaultAssignee: "me" }); } });
+    jobsOn(today).forEach(function (c) { if (c.templateKey !== daily.key) S.setDone(c.instanceID, true, "me"); });
+    toBoth();
+    today = new Date(2027, 0, 1, 0, 5);
+    same("today: given to both as well, it was still only the first one's that day", streaks(), [0, 11]);
+    tenDays({ 0: toBoth });
+    S.setTemplateEdit(daily.key, { days: [0, 1, 3] });
+    S.setTemplateEdit(daily.key, { days: [0, 1] });
+    jobsOn(today).forEach(function (c) { S.setDone(c.instanceID, true, "me"); });
+    same("today: taken off today, it is not asked for", streaks(), [11, 11]);
+    today = new Date(2027, 0, 1, 0, 5);
+    same("today: nor after midnight, when it could no longer be ticked", streaks(), [11, 11]);
+
+    // Added or changed late in the evening.
+    tenDays();
+    keep(today);
+    today = new Date(2026, 11, 31, 22, 30);
+    S.setCustomTemplate("custom-a", windows);
+    S.setTemplateEdit(bonus.key, { core: true, cadence: "daily" });
+    eq("late: a new job shows the same day", jobsOn(today).filter(function (c) { return c.templateKey === "custom-a"; }).length, 1);
+    same("late: the day that was kept stays kept", streaks(), [11, 11]);
+    today = new Date(2027, 0, 1, 0, 5);
+    same("late: after midnight too", streaks(), [11, 11]);
+    today = new Date(2027, 0, 2, 0, 5);
+    same("late: from the next day it counts", streaks(), [0, 0]);
+
+    tenDays({ 3: function () { S.removeTemplate(daily.key); } });
     S.restoreRemovedTemplates();
     same("streak: restoring a core job that was gone for a week keeps both streaks", streaks(), [10, 10]);
 
@@ -1006,7 +1092,7 @@
     S.setCustomTemplate("custom-b", tplIn);
     eq("new job: a start day of its own is kept", S.getCustomTemplate("custom-b").startsOn, "20270104");
     S.deleteCustomTemplate("custom-b");
-    today = new Date(2027, 0, 2, 9);          // the 31st and the 1st went by with nothing done
+    today = new Date(2027, 0, 2, 9);          // the 1st went by with nothing done
     same("streak: a day missed after the change still breaks it", streaks(), [0, 0]);
     keep(new Date(2027, 0, 1));
     same("streak: and it counts again from there", streaks(), [1, 1]);
@@ -1014,13 +1100,21 @@
     // The form saves a job of their own whole, without the dates it counts from.
     today = new Date(2027, 0, 3);
     S.setCustomTemplate("custom-a", { title: "All windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "me", core: true });
-    same("own job: a new name keeps its start and asks for nothing more", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", undefined]);
+    same("own job: a new name keeps its start and asks for nothing more", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", "20270101"]);
     S.setCustomTemplate("custom-a", { title: "All windows", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "both", core: true });
-    same("own job: given to both, it counts from that day", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", "20270103"]);
+    same("own job: given to both, it counts from the next day", [S.getCustomTemplate("custom-a").startsOn, S.getCustomTemplate("custom-a").since], ["20261231", "20270104"]);
     S.setCustomTemplate("custom-a", { title: "Windows again", category: "cleaning", cadence: "daily", dayIndex: 0, timeOfDay: "anytime", defaultAssignee: "both", core: true });
-    eq("own job: a later change of words keeps that day", S.getCustomTemplate("custom-a").since, "20270103");
+    eq("own job: a later change of words keeps that day", S.getCustomTemplate("custom-a").since, "20270104");
+    var whole = S.getCustomTemplate("custom-a"), bare = { title: "From an old copy", category: "cleaning", cadence: "daily", core: true, defaultAssignee: "both" };
+    same("own job: what was missed of it is written down", whole.missed && whole.missed.me[0], "20261228|custom-a|6");
+    var there = { customTemplates: { "custom-a": { v: bare, ts: Date.now() + 1000 } } };
+    S.mergeRemote(there);
+    var back = S.getCustomTemplate("custom-a");
+    same("own job: a copy saved without its dates gets them back", [back.title, back.startsOn, back.since, back.missed], ["From an old copy", whole.startsOn, whole.since, whole.missed]);
+    eq("own job: and they are sent on", !!Merge.newerFields(S.getDoc(), there)["customTemplates/custom-a"], true);
+    same("own job: once only", S.mergeRemote({ customTemplates: S.getDoc().customTemplates }).length, 0);
     var shown = jobsOn(new Date(2027, 0, 1)).filter(function (c) { return c.templateKey === "custom-a"; });
-    same("own job: it still shows on days before, as it is now", shown.map(function (c) { return [c.title, c.assignee, c.core]; }), [["Windows again", "both", true]]);
+    same("own job: it still shows on days before, as it is now", shown.map(function (c) { return [c.title, c.assignee, c.core]; }), [["From an old copy", "both", true]]);
 
     // A streak has no limit of its own.
     S.reset();
@@ -1074,6 +1168,21 @@
        "settings/meName", "settings/mowingInSeason", "teamGoals/" + week, "templateEdits/kitchen-reset", "templateEdits/roo-dinner-fri"]);
     S.mergeRemote(from);
     same("slow clock: and is not undone by the older copy", [S.name("me"), S.isDone(id), S.isOfficeDay("20261230")], ["Alexander", false, false]);
+
+    // A damaged copy is replaced, and does not hold up the rest.
+    S.reset();
+    S.setDone(id, true, "me");
+    S.addShopping("Milk", "me");
+    S.getDoc().overrides["2026.1228|x|1"] = { done: { v: true, ts: 5 } };
+    S.getDoc().shopping["a/b"] = { v: null, ts: 5 };
+    S.getDoc().oneoffs["no-time"] = { v: null };
+    var hurt = { overrides: {} };
+    hurt.overrides[id] = { done: { v: false } };
+    same("damaged: only what Firebase takes is sent, and it replaces a tick with no time on it", Object.keys(Merge.newerFields(S.getDoc(), hurt)).map(function (k) { return k.replace(/^shopping.*/, "shopping"); }).sort(), ["overrides/" + id + "/done", "shopping"]);
+    S.mergeRemote({ oneoffs: { "no-time": { v: { title: "Whole", at: 1 }, ts: 1 } } });
+    eq("damaged: one here is replaced by a whole one", S.getOneoffs()[0].title, "Whole");
+    S.mergeRemote({ settings: { meName: { v: 7, ts: ahead }, annaName: { v: { a: 1 }, ts: ahead } } });
+    same("damaged: a name is always words", [S.name("me"), S.name("anna")], ["7", "Anna"]);
 
     // Who a job is for is only ever me, anna or both.
     S.reset();

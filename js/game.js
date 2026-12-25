@@ -96,28 +96,39 @@ window.RooHQ = window.RooHQ || {};
     return coreFor(chores, person, assigneeOf).every(function (c) { return isDone(c.instanceID); });
   }
 
+  // The day (yyyymmdd) of an instance id, such as "20270104|kitchen-reset|1".
+  function dayOf(id) {
+    var parts = id.split("|");
+    return Logic.stamp(Logic.dateForDayIndex(Logic.dateFromStamp(parts[0]), +parts[parts.length - 1]));
+  }
+
   // Consecutive kept days for `person`, ending today and going back no further than Seed.START. Today adds one once complete but does
   // not break the run while incomplete. Walks back from yesterday, at most `maxDays` days if given.
-  // A chore with `since` (yyyymmdd) was changed that day, so days before it are not judged by it.
+  // A chore that was changed to ask for more has `since` (yyyymmdd): days before it are not judged by the chore as it
+  // is now, but by what it had asked for until then and was not done, which is in `missed`.
   //  weekFn(monday) -> that week's chores (already without hidden seasonal chores)
   //  isHoliday("YYYY-MM-DD") -> bool, optional: a holiday neither breaks the run nor adds to it
-  function streak(person, today, weekFn, assigneeOf, isDone, maxDays, isHoliday) {
+  //  missed: Store.missedBy(person)
+  function streak(person, today, weekFn, assigneeOf, isDone, maxDays, isHoliday, missed) {
     if (!started(Logic.stamp(today))) return 0;
     function off(d) { return !!(isHoliday && isHoliday(Logic.isoDay(d))); }
-    var cache = {};
-    function choresOn(date) {
-      var mon = Logic.mondayStart(date);
-      var st = Logic.stamp(mon);
+    var cache = {}, broken = {};
+    (missed || []).forEach(function (id) {
+      // Ticked since, or handed to the other person, it no longer counts.
+      if (!isDone(id) && isMine(assigneeOf({ instanceID: id, assignee: person }), person)) broken[dayOf(id)] = true;
+    });
+    function kept(date) {
+      var mon = Logic.mondayStart(date), st = Logic.stamp(mon), di = Logic.dayIndexOf(date), day = Logic.stamp(date);
+      if (broken[day]) return false;
       if (!cache[st]) cache[st] = weekFn(mon) || [];
-      var di = Logic.dayIndexOf(date), day = Logic.stamp(date);
-      return cache[st].filter(function (c) { return c.dayIndex === di && !(c.since && day < c.since); });
+      return dayKept(cache[st].filter(function (c) { return c.dayIndex === di && !(c.since && day < c.since); }), person, assigneeOf, isDone);
     }
-    var n = !off(today) && dayKept(choresOn(today), person, assigneeOf, isDone) ? 1 : 0;
+    var n = !off(today) && kept(today) ? 1 : 0;
     for (var i = 1; maxDays == null || i <= maxDays; i++) {
       var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       if (!started(Logic.stamp(d))) break;
       if (off(d)) continue;
-      if (!dayKept(choresOn(d), person, assigneeOf, isDone)) break;
+      if (!kept(d)) break;
       n++;
     }
     return n;
@@ -219,6 +230,7 @@ window.RooHQ = window.RooHQ || {};
     oneoffTally: oneoffTally,
     coreFor: coreFor,
     dayKept: dayKept,
+    dayOf: dayOf,
     streak: streak,
     teamTarget: teamTarget,
     level: level,

@@ -9,6 +9,8 @@ window.RooHQ = window.RooHQ || {};
 (function (RooHQ) {
   "use strict";
   var Seed = RooHQ.Seed, Logic = RooHQ.Logic, Store = RooHQ.Store, Sync = RooHQ.Sync, Game = RooHQ.Game;
+  // As in store.js, for opening once with some files of version 24.
+  var personOf = Logic.person || function (role) { return role === "me" || role === "anna" ? role : "both"; };
 
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var BONUS_KEY = "roohq.ui.bonusOpen";   // local only: which days have "Bonus jobs" expanded
@@ -28,7 +30,7 @@ window.RooHQ = window.RooHQ || {};
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function colorVar(role) { return "var(--" + Logic.person(role) + ")"; }
+  function colorVar(role) { return "var(--" + personOf(role) + ")"; }
   function initialOf(name, fallback) {
     var t = (name || "").trim();
     return t ? t.charAt(0).toUpperCase() : fallback;
@@ -167,7 +169,7 @@ window.RooHQ = window.RooHQ || {};
   // Assignee for an instance id (override, else the generated owner).
   function assigneeOfId(id) {
     var o = Store.getDoc().overrides[id];
-    if (o && o.assignee && typeof o.assignee.v === "string") return Logic.person(o.assignee.v);
+    if (o && o.assignee && typeof o.assignee.v === "string") return personOf(o.assignee.v);
     var st = (id || "").split("|")[0];
     if (!/^\d{8}$/.test(st)) return null;
     var list = generated(Logic.dateFromStamp(st));
@@ -180,7 +182,7 @@ window.RooHQ = window.RooHQ || {};
   function weekTally(monday) { return Game.tally(Store.getDoc().overrides, tallyOpts(Logic.stamp(monday))); }
 
   function streakOf(person) {
-    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, null, Store.isHoliday);
+    return Game.streak(person, new Date(), weekChores, Store.assigneeFor, Store.isDone, null, Store.isHoliday, Store.missedBy && Store.missedBy(person));
   }
 
   // Points and streaks begin on Seed.START. Before that the week on screen says so instead of scoring.
@@ -229,7 +231,7 @@ window.RooHQ = window.RooHQ || {};
   function keyOf(node) { return node.nodeType === 1 ? node.getAttribute("data-k") : null; }
 
   function matchChildren(el, want) {
-    var wanted = {}, kept = {};
+    var wanted = Object.create(null), kept = Object.create(null);   // nothing in them but what is put there
     [].forEach.call(want.childNodes, function (n) { if (keyOf(n)) wanted[keyOf(n)] = true; });
     [].slice.call(el.childNodes).forEach(function (n) {
       var k = keyOf(n);
@@ -324,10 +326,22 @@ window.RooHQ = window.RooHQ || {};
       var glide = opened && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       var go = function () { if (el) el.scrollIntoView({ behavior: glide ? "smooth" : "auto", block: "start" }); };
       go();                              // jump on open, glide after
-      if (!opened) setTimeout(go, 60);   // and again once the page has settled to its width
+      if (!opened) untilUsed(go);        // and again while the page settles to its width
     }
     opened = true;
     lastStamp = Logic.stamp(currentMonday);
+  }
+
+  // Runs `fn` again whenever the page changes size, until it is first used.
+  function untilUsed(fn) {
+    var uses = ["pointerdown", "keydown", "wheel"];
+    function stop() {
+      window.removeEventListener("resize", fn);
+      uses.forEach(function (n) { document.removeEventListener(n, stop, true); });
+    }
+    window.addEventListener("resize", fn);
+    uses.forEach(function (n) { document.addEventListener(n, stop, { capture: true, passive: true }); });
+    setTimeout(fn, 60);
   }
 
   function clock(d) { return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
@@ -950,11 +964,17 @@ window.RooHQ = window.RooHQ || {};
       // The list is not redrawn until the press that took the focus away has landed, or that press would be lost.
       shopHold = true;
       // Only what was really changed here is saved, so looking at an item cannot undo the other phone's edit.
-      var id = e.target.getAttribute("data-id");
-      if (e.target.value !== e.target.defaultValue) { if (e.target.value.trim()) Store.renameShopping(id, e.target.value); else takeOffList([id]); }
+      var box = e.target, id = box.getAttribute("data-id");
+      if (box.value !== box.defaultValue) {
+        if (box.value.trim()) Store.renameShopping(id, box.value); else takeOffList([id]);
+        Store.getShopping().forEach(function (i) { if (i.id === id) settle(box, i.text); });
+      }
       setTimeout(function () { shopHold = false; renderShopping(); }, 250);
     });
   }
+
+  // What was typed in a box has been saved, as `text`. Until then `draw` leaves the box alone.
+  function settle(box, text) { box.defaultValue = text; box.value = text; }
 
   // Removes items, with a way back.
   function takeOffList(ids) {
@@ -1134,8 +1154,8 @@ window.RooHQ = window.RooHQ || {};
     var title = (row.querySelector(".rw-title").value || "").trim();
     var r = { kind: kind, title: title };
     if (kind === "personal") {
-      var cost = parseInt(row.querySelector(".rw-cost").value, 10);
-      r.cost = (cost > 0) ? cost : 50;
+      var box = row.querySelector(".rw-cost"), cost = parseInt(box.value, 10);
+      r.cost = cost > 0 ? cost : parseInt(box.defaultValue, 10) || 50;   // one that cannot be read leaves it as it was
     }
     return r;
   }
@@ -1174,6 +1194,8 @@ window.RooHQ = window.RooHQ || {};
       var row = btn.closest(".reward-edit");
       var r = readRewardRow(row);
       if (!r.title) { toast("Give the reward a name."); return; }
+      settle(row.querySelector(".rw-title"), r.title);
+      if (r.cost) settle(row.querySelector(".rw-cost"), String(r.cost));
       Store.setReward(row.getAttribute("data-key"), r);
       toast("Reward saved.");
     } else if (act === "reward-delete") {
@@ -1190,7 +1212,7 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // ---------- add / edit chores ----------
-  var editingKey = null;
+  var editingKey = null, editingFrom = null;   // the chore in the form, and the form as it was when it opened
 
   var CADENCE_OPTIONS = [
     ["daily", "Every day"],
@@ -1307,6 +1329,7 @@ window.RooHQ = window.RooHQ || {};
     if (els.choreKindRow) els.choreKindRow.hidden = !!editingKey || !els.oneoffSheet;
     updateDayRowVisibility();
     updateClockHint();
+    editingFrom = choreForm();
 
     els.choreSheet.hidden = false;
     setTimeout(function () { els.choreTitle.focus(); }, 50);
@@ -1324,60 +1347,50 @@ window.RooHQ = window.RooHQ || {};
 
   function isCustomKey(key) { return key && key.indexOf("custom-") === 0; }
 
-  function saveChore() {
-    var title = (els.choreTitle.value || "").trim();
-    if (!title) { els.choreTitle.focus(); toast("Give the chore a name."); return; }
-    var cadence = els.choreSchedule.value;
-    var dayIndex = parseInt(els.choreDay.value, 10) || 0;
-    var timeOfDay = els.choreTime.value;
-    var who = els.choreWho.value;
-    var notes = (els.choreNotes.value || "").trim() || null;
-    var clock = Logic.validTime(els.choreClock.value);
-    var minutes = formMinutes();
-    var core = !!els.choreCore.checked;
-    var days = null;
-    if (cadence === "daily") {
-      days = selectedDays();
-      if (!days.length) { toast("Pick at least one day."); return; }
-    }
-
-    // Editing a BUILT-IN chore: store only the changed fields as a synced override.
-    // Cleared values are stored as "" or "none" (not null) so the clear survives sync.
-    if (editingKey && !isCustomKey(editingKey)) {
-      var eff = Store.getEffectiveTemplate(editingKey) || {};
-      var patch = {};
-      if (title !== eff.title) patch.title = title;
-      if (els.choreCategory.value !== eff.category) patch.category = els.choreCategory.value;
-      if (cadence !== eff.cadence) { patch.cadence = cadence; patch.slot = slotForCadence(cadence); }
-      if (dayIndex !== eff.dayIndex) patch.dayIndex = dayIndex;
-      if (timeOfDay !== (eff.timeOfDay || "anytime")) patch.timeOfDay = timeOfDay;
-      if (who !== eff.defaultAssignee) patch.defaultAssignee = who;
-      if (notes !== (eff.notes || null)) patch.notes = notes === null ? "" : notes;
-      if (clock !== Logic.validTime(eff.time)) patch.time = clock || "";
-      if (minutes !== Logic.minutesOf(eff)) patch.minutes = minutes;
-      if (core !== !!eff.core) patch.core = core;
-      var effDays = Logic.validDays(eff.days);
-      var newDays = (days && days.length < 7) ? days : null;
-      if (String(newDays) !== String(effDays)) patch.days = newDays || (effDays ? "none" : null);
-      if (patch.days === null) delete patch.days;
-      if (Object.keys(patch).length) Store.setTemplateEdit(editingKey, patch);
-      closeChoreForm();
-      toast("Chore updated.");
-      return;
-    }
-
-    // New chore, or editing a custom one: store as a full custom template.
-    var tpl = {
-      title: title, category: els.choreCategory.value, cadence: cadence,
-      dayIndex: dayIndex, timeOfDay: timeOfDay, defaultAssignee: who,
-      slot: slotForCadence(cadence), notes: notes, locked: false, seasonal: false,
-      minutes: minutes, core: core
+  // What the form says, in the words a chore is kept in.
+  function choreForm() {
+    var days = els.choreSchedule.value === "daily" ? selectedDays() : [];
+    return {
+      title: (els.choreTitle.value || "").trim(),
+      category: els.choreCategory.value,
+      cadence: els.choreSchedule.value,
+      dayIndex: parseInt(els.choreDay.value, 10) || 0,
+      timeOfDay: els.choreTime.value,
+      defaultAssignee: els.choreWho.value,
+      notes: (els.choreNotes.value || "").trim() || null,
+      time: Logic.validTime(els.choreClock.value),
+      minutes: formMinutes(),
+      core: !!els.choreCore.checked,
+      days: days.length && days.length < 7 ? days : null
     };
-    if (clock) tpl.time = clock;
-    if (days && days.length < 7) tpl.days = days;
-    var key = editingKey || ("custom-" + Date.now() + "-" + Math.floor(Math.random() * 1e6).toString(36));
-    Store.setCustomTemplate(key, tpl);
-    var was = editingKey;
+  }
+
+  // The names of what differs between a form as it is and as it was when it opened. Only that is saved, or a form
+  // left open would undo what the other phone changed meanwhile.
+  function changedIn(form, opened) {
+    return Object.keys(form).filter(function (k) { return !opened || JSON.stringify(form[k]) !== JSON.stringify(opened[k]); });
+  }
+
+  function saveChore() {
+    var form = choreForm(), changed = changedIn(form, editingFrom), was = editingKey, v = {};
+    if (!form.title) { els.choreTitle.focus(); toast("Give the chore a name."); return; }
+    if (form.cadence === "daily" && !selectedDays().length) { toast("Pick at least one day."); return; }
+
+    if (was && !isCustomKey(was)) {
+      // A built-in chore: only the changed fields are kept, as a synced override.
+      // Cleared values are stored as "" or "none" (not null) so the clear survives sync.
+      changed.forEach(function (f) { v[f] = form[f] !== null ? form[f] : f === "days" ? "none" : ""; });
+      if (v.cadence) v.slot = slotForCadence(v.cadence);
+      if (changed.length) Store.setTemplateEdit(was, v);
+    } else {
+      // One of their own is kept whole.
+      var now = was ? Store.getCustomTemplate(was) : null;
+      for (var k in now) { if (now.hasOwnProperty(k)) v[k] = now[k]; }
+      if (!now) { v.locked = v.seasonal = false; changed = Object.keys(form); }
+      changed.forEach(function (f) { if (form[f] === null) delete v[f]; else v[f] = form[f]; });
+      if (changed.indexOf("cadence") >= 0) v.slot = slotForCadence(v.cadence);
+      if (changed.length) Store.setCustomTemplate(was || "custom-" + Date.now() + "-" + Math.floor(Math.random() * 1e6).toString(36), v);
+    }
     closeChoreForm();
     toast(was ? "Chore updated." : "Chore added.");
   }
@@ -1392,7 +1405,7 @@ window.RooHQ = window.RooHQ || {};
   }
 
   // ---------- add / edit one-off jobs ----------
-  var editingOneoff = null;
+  var editingOneoff = null, oneoffFrom = null;
 
   function wireOneoffForm() {
     if (!els.oneoffSheet) return;   // an older cached index.html has no one-off sheet
@@ -1439,21 +1452,26 @@ window.RooHQ = window.RooHQ || {};
     els.oneoffNotes.value = j && j.notes ? j.notes : "";
     els.deleteOneoffBtn.hidden = !j;
     updateOneoffPts();
+    oneoffFrom = oneoffForm();
     els.oneoffSheet.hidden = false;
     setTimeout(function () { els.oneoffTitle.focus(); }, 50);
   }
 
   function closeOneoffForm() { if (els.oneoffSheet) els.oneoffSheet.hidden = true; editingOneoff = null; }
 
+  function oneoffForm() {
+    return { title: (els.oneoffTitle.value || "").trim(), due: Logic.validIsoDay(els.oneoffDue.value), who: els.oneoffWho.value,
+             minutes: oneoffFormMinutes(), notes: (els.oneoffNotes.value || "").trim() || null };
+  }
+
   function saveOneoff() {
-    var title = (els.oneoffTitle.value || "").trim();
-    if (!title) { els.oneoffTitle.focus(); toast("Give the job a name."); return; }
-    var due = Logic.validIsoDay(els.oneoffDue.value);
+    var job = oneoffForm(), due = job.due, was = editingOneoff, change = {};
+    if (!job.title) { els.oneoffTitle.focus(); toast("Give the job a name."); return; }
     if (els.oneoffDue.value && !due) { toast("That day could not be read."); return; }
-    var job = { title: title, due: due, who: els.oneoffWho.value, minutes: oneoffFormMinutes(), notes: (els.oneoffNotes.value || "").trim() || null };
-    var was = editingOneoff;
-    if (was) Store.changeOneoff(was, job);
-    else Store.addOneoff(job, Store.phoneRole());
+    if (was) {
+      changedIn(job, oneoffFrom).forEach(function (k) { change[k] = job[k]; });
+      Store.changeOneoff(was, change);
+    } else Store.addOneoff(job, Store.phoneRole());
     closeOneoffForm();
     toast(was ? "One-off job updated." : due ? "One-off job added for " + Logic.dayLabel(due) + "." : "One-off job added. It shows on today until it is ticked.");
   }
