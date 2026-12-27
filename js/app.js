@@ -640,7 +640,7 @@ window.RooHQ = window.RooHQ || {};
       if (c.kind === "assignee") return Store.name(c.value) + ": “" + shorten(titleFromId(c.id)) + "”";
       if (c.kind === "done") return (c.value ? "✓ " : "○ ") + "“" + shorten(titleFromId(c.id)) + "”";
       if (c.kind === "name") return "Name updated";
-      if (c.kind === "season") return "Mowing " + (c.value ? "in season" : "off");
+      if (c.kind === "season") return "Garden jobs " + (c.value ? "in season" : "hidden");
       if (c.kind === "office") return "Office day " + (c.value ? "set" : "cleared");
       if (c.kind === "customAdd") return "＋ New chore: “" + shorten(c.title || "chore") + "”";
       if (c.kind === "customRemove") return "Chore removed";
