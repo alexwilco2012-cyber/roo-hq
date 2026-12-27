@@ -117,6 +117,12 @@
     lockedSeen[lockedKeys[0]].assignee === "anna" &&
     lockedSeen[lockedKeys[0]].category === "garden" &&
     lockedSeen[lockedKeys[0]].seasonal === true);
+  // One switch covers every garden job in the seed, and nothing else.
+  same("the garden switch covers all three garden jobs",
+    Seed.TEMPLATES.filter(function (t) { return t.seasonal; }).map(function (t) { return t.key; }),
+    ["edge-grass-front-and-back", "clean-garage-doors", "clean-gutters-and-roof"]);
+  same("every garden job in the seed is seasonal",
+    Seed.TEMPLATES.filter(function (t) { return t.category === "garden" && !t.seasonal; }), []);
   assert("no generated seed instance is 'alternate' raw",
     !Logic.generateWeek(monday).some(function (c) { return c.assignee === "alternate"; }));
 
@@ -1006,6 +1012,43 @@
       if (c[2]) eq("since: " + c[0] + (c[3] ? " counts from the next day" : " is not marked"), (S.getTemplateEdit(c[2]) || {}).since, c[3] ? "20270101" : undefined);
       eq("missed: " + c[0] + " finds nothing missed", (c[2] && (S.getTemplateEdit(c[2]) || {}).missed) || undefined, undefined);
     });
+
+    // The quarterly garden jobs, made core: hidden they ask nothing, and shown again they count from the next day.
+    // Clean garage doors next falls on Saturday 13 February 2027, and then on 15 May.
+    (function () {
+      var key = "clean-garage-doors", sat = new Date(2027, 1, 13), mon = Logic.mondayStart(sat);
+      function has(monday) { return week(monday).some(function (c) { return c.templateKey === key; }); }
+      function run(offOn, onOn) {
+        today = new Date(2027, 1, 7);
+        S.reset();
+        S.setTemplateEdit(key, { core: true, defaultAssignee: "both" });
+        for (var i = 0; i < 10; i++) {   // Monday the 8th to Wednesday the 17th, with the garage doors never done
+          today = new Date(2027, 1, 8 + i);
+          if (i === offOn) S.setMowingInSeason(false);
+          if (i === onOn) S.setMowingInSeason(true);
+          jobsOn(today).forEach(function (c) { if (c.core && c.templateKey !== key) S.setDone(c.instanceID, true, "me"); });
+        }
+      }
+      run();
+      same("garden: a quarterly core job in season that was missed ends the streak", [has(mon), streaks()], [true, [4, 4]]);
+      run(0);
+      same("garden: hidden, it asks nothing", [has(mon), streaks()], [false, [10, 10]]);
+      run(0, 8);
+      same("garden: shown again after its day, streaks stay as they are", streaks(), [10, 10]);
+      eq("garden: it counts from the day after", S.getEffectiveTemplate(key).since, "20270217");
+      same("garden: it comes back on its next turn", [1, 12, 13].map(function (n) { return has(Logic.addWeeks(mon, n)); }), [false, false, true]);
+      run(0, 5);
+      same("garden: shown again on its own day, that day is not asked for", streaks(), [10, 10]);
+      run(0, 4);
+      same("garden: shown again the day before, its day counts", streaks(), [4, 4]);
+      // Points already earned stay when the jobs are hidden.
+      run();
+      var id = Logic.stamp(mon) + "|clean-gutters-and-roof|6";
+      S.setDone(id, true, "anna", { pts: 18, owner: "anna" });
+      var before = Game.tally(S.getDoc().overrides).anna;
+      S.setMowingInSeason(false);
+      same("garden: hiding the jobs keeps the points", Game.tally(S.getDoc().overrides).anna, before);
+    })();
 
     // A day that was missed stays missed, whatever is changed about the job that was forgotten on it.
     function toBoth() { S.setTemplateEdit(daily.key, { defaultAssignee: "both" }); }

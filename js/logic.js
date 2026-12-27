@@ -295,7 +295,7 @@ window.RooHQ = window.RooHQ || {};
     return null;
   }
 
-  // Seasonal chores (grass edging) can be hidden by the in-season toggle.
+  // Seasonal chores (the garden jobs in the seed) can be hidden by the in-season toggle.
   function isHiddenSeasonal(chore, inSeason) {
     return !!chore.seasonal && !inSeason;
   }

@@ -25,7 +25,8 @@ No build step, no app store, no Xcode. Just static files + a free Firebase proje
 - **Office-day flag** (💼) — mark a day Anna is at the office (08:00 to 18:00). Monday to Thursday it
   reminds you Roo is with Anna's mum (or she comes over); on Friday Alex is home, so Roo is covered.
   Any of Anna's Roo-care before 18:00 that day moves to Alex at 17:30, unless one of you swapped it by hand.
-- **Grass jobs in season** (Settings) — hide grass edging out of season; it stops counting toward progress.
+- **Garden jobs in season** (Settings) — one switch hides grass edging, the garage doors, and the gutters and roof out of season;
+  they stop counting toward progress.
 - **Filter** — All / Me / Anna chips to see just your chores (Both counts for each of you).
 - **Live sync** between two phones via a shared **household code** (Firebase), with a little
   "what just changed" toast when the other phone makes a move.
@@ -92,7 +93,7 @@ Everything is local-first: it works fully on one phone straight away. Sync is la
   the big one.
 - **Kitchen reset** (Alex, daily) and **laundry** (one card a day: Monday to Thursday alternates, Alex
   has two of those days each week; Friday to Sunday is Anna's).
-- **Bonus chores** rotate week to week where that keeps the weekly time within about 2% over a year, with or without the grass jobs.
+- **Bonus chores** rotate week to week where that keeps the weekly time within about 2% over a year, with or without the garden jobs.
 - **Bins**: collected every Monday, one colour a week: black (general waste), blue (cardboard and paper),
   orange (plastic and cans), starting with black on 16 November 2026. The Sunday 19:00 chore names the
   right bin.
